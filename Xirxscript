@@ -5,21 +5,8 @@
     Load:
       loadstring(game:HttpGet("https://raw.githubusercontent.com/rmuhammaddhafin-crypto/xirxsrt/main/Xirxscript"))()
 
-    Mobile-first: semua kontrol lewat tombol di layar.
-    ESP default MATI — nyalakan lewat tab Visual kalau perlu.
-
-    Fitur:
-      • ESP          — players, fruit, chest, mob + health bar
-      • Auto Farm    — mob / chest / fruit (radius)
-      • Auto Quest / Haki / Beli
-      • Auto Attack  — target terdekat, face, swing
-      • Fast Attack  — Tool:Activate() tiap frame (gated ke Auto Attack)
-      • Auto Equip   — tool terkuat (fruit > sword > gun > melee > aura)
-      • Godmode      — visual, restore saat off
-      • FPS Boost    — shadow/fog/particle, restore saat off
-      • WalkSpeed / JumpPower
-      • Teleport     — ke player terdekat, ke nama, ke posisi
-      • GUI Xirx     — floating button, tab pills, panel solid, status bar
+    Mobile-first. ESP default MATI.
+    Tap ≡ di pojok kanan untuk buka GUI.
 ]]
 
 -- ============================================================
@@ -36,7 +23,7 @@ local LP     = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 
 -- ============================================================
--- CONFIG
+-- CONFIG — ESP default OFF
 -- ============================================================
 local CFG = {
     ESP              = false,
@@ -163,7 +150,7 @@ local function world_to_screen(pos)
 end
 
 -- ============================================================
--- THEME — Xirx Dark Glass
+-- THEME
 -- ============================================================
 local T = {
     bg        = Color3.fromRGB(14, 14, 20),
@@ -766,7 +753,7 @@ _G.DeltaBF = {
 }
 
 -- ============================================================
--- XIRX UI — SOLID PANEL, MOBILE-FIRST
+-- XIRX UI — FIXED INPUT, SOLID PANEL
 -- ============================================================
 local UI = {
     x = 40, y = 40, w = 360,
@@ -775,8 +762,8 @@ local UI = {
     dragging = false,
     dragOffX = 0, dragOffY = 0,
     elements = {},
-    rows = {},
-    tab_clicks = {},
+    hitzones = {},          -- { x, y, w, h, fn } — dicek berurutan
+    tab_zones = {},
     activeTab = "Main",
     yCursor = 0,
     destroyed = false,
@@ -806,12 +793,28 @@ local function clear_elements()
         pcall(function() d:Remove() end)
     end
     UI.elements = {}
-    UI.rows = {}
-    UI.tab_clicks = {}
+    UI.hitzones = {}
+    UI.tab_zones = {}
 end
 
 local function toast(msg)
     UI.toast = { text = msg, until_tick = tick() + 1.8 }
+end
+
+-- ============================================================
+-- HITZONE HELPER — satu tempat untuk semua tombol
+-- ============================================================
+local function add_hitzone(x, y, w, h, fn)
+    table.insert(UI.hitzones, { x = x, y = y, w = w, h = h, fn = fn })
+end
+
+local function add_tabzone(x, y, w, h, fn)
+    table.insert(UI.tab_zones, { x = x, y = y, w = w, h = h, fn = fn })
+end
+
+local function hit_in(zone, pos)
+    return pos.X >= zone.x and pos.X <= zone.x + zone.w
+       and pos.Y >= zone.y and pos.Y <= zone.y + zone.h
 end
 
 -- ============================================================
@@ -842,40 +845,46 @@ local function toggle(label, getter, setter)
     track(txt(UI.x + PAD + 4, y + 10, label, 14, T.txt))
 
     local bx = UI.x + UI.w - PAD - 48
-    local bg = track(sq(bx, y + 9, 48, 22, T.off, true))
-    local knob = track(circle(bx + 11, y + 20, 8, T.white, true, 1))
-    local glow = track(sq(bx - 1, y + 8, 50, 24, T.accent, false, 1, 1))
+    local by = y + 8
+    local bw, bh = 48, 22
+
+    local bg = track(sq(bx, by, bw, bh, T.off, true))
+    local knob = track(circle(bx + 11, by + bh / 2, 8, T.white, true, 1))
+    local glow = track(sq(bx - 1, by - 1, bw + 2, bh + 2, T.accent, false, 1, 1))
     glow.Transparency = 1
 
     local function refresh()
         local on = getter()
         bg.Color = on and T.on or T.off
-        knob.Position = Vector2.new(on and (bx + 37) or (bx + 11), y + 20)
+        knob.Position = Vector2.new(on and (bx + 37) or (bx + 11), by + bh / 2)
         glow.Transparency = on and 0.4 or 1
         glow.Color = on and T.on or T.off
     end
 
-    local function click(pos)
-        if pos.X >= bx and pos.X <= bx + 48
-           and pos.Y >= y + 9 and pos.Y <= y + 31 then
-            setter(not getter())
-            refresh()
-            toast(label .. (getter() and " ON" or " OFF"))
-            return true
-        end
-        return false
-    end
+    -- HANYA area tombol (bukan seluruh row) yang jadi hitzone klik
+    add_hitzone(bx, by, bw, bh, function()
+        setter(not getter())
+        refresh()
+        toast(label .. (getter() and " ON" or " OFF"))
+    end)
 
-    local function move(pos)
-        local hit = pos.X >= UI.x + 10 and pos.X <= UI.x + UI.w - 10
-                 and pos.Y >= y + 2 and pos.Y <= y + 36
-        row_bg.Color = hit and T.bg_hover or T.bg_row
-        row_bd.Color = hit and T.accent or T.border_hi
-        return false
-    end
+    -- hover di seluruh row
+    table.insert(UI.elements, {
+        __is_row_marker = true,  -- placeholder, tidak dipakai
+    })
+    -- hover track lewat hitzone khusus (tidak klik)
+    table.insert(UI.hitzones, {
+        x = UI.x + 10, y = y + 2, w = UI.w - 20, h = 34,
+        fn = nil, -- tidak ada aksi klik
+        hover = function(pos)
+            local hit = pos.X >= UI.x + 10 and pos.X <= UI.x + UI.w - 10
+                     and pos.Y >= y + 2 and pos.Y <= y + 36
+            row_bg.Color = hit and T.bg_hover or T.bg_row
+            row_bd.Color = hit and T.accent or T.border_hi
+        end,
+    })
 
     refresh()
-    table.insert(UI.rows, { click = click, refresh = refresh, move = move })
 end
 
 local function slider(label, min, max, getter, setter, suffix)
@@ -909,37 +918,36 @@ local function slider(label, min, max, getter, setter, suffix)
     end
 
     local dragging = false
-    local function press(pos)
-        if pos.Y >= ty - 8 and pos.Y <= ty + 12
-           and pos.X >= tx - 8 and pos.X <= tx + tw + 8 then
-            dragging = true
-            local a = math.clamp((pos.X - tx) / tw, 0, 1)
-            setter(min + (max - min) * a)
-            refresh()
-            return true
-        end
-        return false
-    end
-    local function move(pos)
-        if dragging then
-            local a = math.clamp((pos.X - tx) / tw, 0, 1)
-            setter(min + (max - min) * a)
-            refresh()
-            return true
-        end
-        local hit = pos.X >= UI.x + 10 and pos.X <= UI.x + UI.w - 10
-                 and pos.Y >= y + 2 and pos.Y <= y + 38
-        row_bg.Color = hit and T.bg_hover or T.bg_row
-        row_bd.Color = hit and T.accent or T.border_hi
-        return false
-    end
-    local function release()
-        if dragging then dragging = false; return true end
-        return false
+    local function set_from_x(px)
+        local a = math.clamp((px - tx) / tw, 0, 1)
+        setter(min + (max - min) * a)
+        refresh()
     end
 
+    -- hitzone untuk drag slider
+    add_hitzone(tx - 8, ty - 8, tw + 16, 20, function()
+        dragging = true
+        set_from_x(UIS:GetMouseLocation().X)
+    end)
+
+    -- update drag + hover lewat hitzone khusus
+    table.insert(UI.hitzones, {
+        x = UI.x + 10, y = y + 2, w = UI.w - 20, h = 36,
+        fn = nil,
+        hover = function(pos)
+            if dragging then
+                set_from_x(pos.X)
+            else
+                local hit = pos.X >= UI.x + 10 and pos.X <= UI.x + UI.w - 10
+                         and pos.Y >= y + 2 and pos.Y <= y + 38
+                row_bg.Color = hit and T.bg_hover or T.bg_row
+                row_bd.Color = hit and T.accent or T.border_hi
+            end
+        end,
+        release = function() dragging = false end,
+    })
+
     refresh()
-    table.insert(UI.rows, { press = press, move = move, release = release, refresh = refresh })
 end
 
 local function dropdown(label, options, getter, setter)
@@ -950,93 +958,78 @@ local function dropdown(label, options, getter, setter)
     track(txt(UI.x + PAD + 4, y + 10, label, 13, T.txt))
 
     local bx = UI.x + UI.w - PAD - 136
-    local bg = track(sq(bx, y + 6, 136, 24, T.bg_input, true))
-    local bd = track(sq(bx, y + 6, 136, 24, T.border, false, 1))
-    local val = track(txt(bx + 10, y + 10, "", 12, T.accent2))
-    track(txt(bx + 116, y + 9, "▼", 10, T.txt_dim))
+    local by = y + 6
+    local bw, bh = 136, 24
 
-    local hover = false
+    local bg = track(sq(bx, by, bw, bh, T.bg_input, true))
+    local bd = track(sq(bx, by, bw, bh, T.border, false, 1))
+    local val = track(txt(bx + 10, by + 4, "", 12, T.accent2))
+    track(txt(bx + 116, by + 3, "▼", 10, T.txt_dim))
+
     local function refresh() val.Text = tostring(getter()) end
 
-    local function hit(pos)
-        return pos.X >= bx and pos.X <= bx + 136
-           and pos.Y >= y + 6 and pos.Y <= y + 30
-    end
-
-    local function click(pos)
-        if hit(pos) then
-            local cur = tostring(getter())
-            local idx = 1
-            for i, o in ipairs(options) do
-                if tostring(o) == cur then idx = i; break end
-            end
-            idx = idx % #options + 1
-            setter(options[idx])
-            refresh()
-            return true
+    add_hitzone(bx, by, bw, bh, function()
+        local cur = tostring(getter())
+        local idx = 1
+        for i, o in ipairs(options) do
+            if tostring(o) == cur then idx = i; break end
         end
-        return false
-    end
+        idx = idx % #options + 1
+        setter(options[idx])
+        refresh()
+    end)
 
-    local function move(pos)
-        local nh = hit(pos)
-        if nh ~= hover then
-            hover = nh
-            bg.Color = hover and T.bg_hover or T.bg_input
-            bd.Color = hover and T.accent or T.border
-        end
-        local rh = pos.X >= UI.x + 10 and pos.X <= UI.x + UI.w - 10
-                and pos.Y >= y + 2 and pos.Y <= y + 36
-        row_bg.Color = rh and T.bg_hover or T.bg_row
-        row_bd.Color = rh and T.accent or T.border_hi
-        return false
-    end
+    table.insert(UI.hitzones, {
+        x = UI.x + 10, y = y + 2, w = UI.w - 20, h = 34,
+        fn = nil,
+        hover = function(pos)
+            local on_box = pos.X >= bx and pos.X <= bx + bw
+                        and pos.Y >= by and pos.Y <= by + bh
+            bg.Color = on_box and T.bg_hover or T.bg_input
+            bd.Color = on_box and T.accent or T.border
+
+            local hit = pos.X >= UI.x + 10 and pos.X <= UI.x + UI.w - 10
+                     and pos.Y >= y + 2 and pos.Y <= y + 36
+            row_bg.Color = hit and T.bg_hover or T.bg_row
+            row_bd.Color = hit and T.accent or T.border_hi
+        end,
+    })
 
     refresh()
-    table.insert(UI.rows, { click = click, move = move, refresh = refresh })
 end
 
 local function button(label, color, callback)
     local y = row_y()
     local x = UI.x + 10
     local w = UI.w - 20
+    local by = y + 3
+    local bh = 30
 
-    local bg = track(sq(x, y + 3, w, 30, color or T.bg_card, true))
-    local bd = track(sq(x, y + 3, w, 30, T.border_hi, false, 1))
-    local lbl = track(txt(x + w / 2, y + 10, label, 13, T.txt, true))
+    local bg = track(sq(x, by, w, bh, color or T.bg_card, true))
+    local bd = track(sq(x, by, w, bh, T.border_hi, false, 1))
+    local lbl = track(txt(x + w / 2, by + 7, label, 13, T.txt, true))
 
-    local hover = false
     local base_color = color or T.bg_card
 
-    local function hit(pos)
-        return pos.X >= x and pos.X <= x + w
-           and pos.Y >= y + 3 and pos.Y <= y + 33
-    end
+    add_hitzone(x, by, w, bh, function()
+        pcall(callback)
+    end)
 
-    local function click(pos)
-        if hit(pos) then
-            pcall(callback)
-            return true
-        end
-        return false
-    end
-
-    local function move(pos)
-        local nh = hit(pos)
-        if nh ~= hover then
-            hover = nh
+    table.insert(UI.hitzones, {
+        x = x, y = by, w = w, h = bh,
+        fn = nil,
+        hover = function(pos)
+            local hit = pos.X >= x and pos.X <= x + w
+                     and pos.Y >= by and pos.Y <= by + bh
             if color == T.danger then
-                bg.Color = hover and Color3.fromRGB(220, 50, 60) or T.danger
+                bg.Color = hit and Color3.fromRGB(220, 50, 60) or T.danger
             else
-                bg.Color = hover and T.bg_hover or base_color
+                bg.Color = hit and T.bg_hover or base_color
             end
-            bd.Color = hover and T.accent or T.border_hi
-            lbl.Color = hover and T.white or T.txt
-        end
-        return false
-    end
-
-    table.insert(UI.rows, { click = click, move = move })
+            bd.Color = hit and T.accent or T.border_hi
+            lbl.Color = hit and T.white or T.txt
+        end,
+    })
 end
 
 local function section(label)
@@ -1185,9 +1178,7 @@ local function rebuild()
     if UI.destroyed then return end
     clear_elements()
 
-    -- ========================================================
     -- FAB
-    -- ========================================================
     local fx, fy, fs = fab_rect()
     track(sq(fx + 2, fy + 2, fs, fs, T.shadow, true, 0, 0.55))
     track(sq(fx, fy, fs, fs, T.title, true))
@@ -1196,29 +1187,26 @@ local function rebuild()
 
     if UI.collapsed then return end
 
-    -- ========================================================
     -- HEADER
-    -- ========================================================
     local hh = UI.h_header
     track(sq(UI.x + 2, UI.y + 3, UI.w, hh, T.shadow, true, 0, 0.55))
     track(sq(UI.x, UI.y, UI.w, hh, T.title, true))
     track(sq(UI.x, UI.y, UI.w, hh, T.border, false, 1))
-
     track(sq(UI.x, UI.y, 3, hh, T.accent, true))
     track(sq(UI.x, UI.y, UI.w, 2, T.accent, true))
 
     track(txt(UI.x + PAD + 6, UI.y + 12, "XIRX", 18, T.white))
     track(txt(UI.x + PAD + 6, UI.y + 34, "Blox Fruits Suite", 10, T.txt_dim))
 
+    -- minimize button
     local minx = UI.x + UI.w - 34
     local miny = UI.y + 16
-    track(sq(minx, miny, 24, 24, T.bg_card, true))
-    track(sq(minx, miny, 24, 24, T.border, false, 1))
+    local minw, minh = 24, 24
+    track(sq(minx, miny, minw, minh, T.bg_card, true))
+    track(sq(minx, miny, minw, minh, T.border, false, 1))
     track(txt(minx + 12, miny + 4, "–", 16, T.txt, true))
 
-    -- ========================================================
     -- TAB PILLS
-    -- ========================================================
     local tabW = (UI.w - PAD * 2) / #UI.tab_order
     local tabY = UI.y + hh + 10
     for i, name in ipairs(UI.tab_order) do
@@ -1232,22 +1220,14 @@ local function rebuild()
         track(txt(tx + (tabW - 4) / 2, tabY + 7, name, 12,
             active and T.white or T.txt_dim, true))
 
-        local click = function(pos)
-            if pos.X >= tx and pos.X <= tx + tabW - 4
-               and pos.Y >= tabY and pos.Y <= tabY + 28 then
-                UI.activeTab = name
-                UI.scroll = 0
-                rebuild()
-                return true
-            end
-            return false
-        end
-        table.insert(UI.tab_clicks, click)
+        add_tabzone(tx, tabY, tabW - 4, 28, function()
+            UI.activeTab = name
+            UI.scroll = 0
+            rebuild()
+        end)
     end
 
-    -- ========================================================
-    -- PANEL KONTEN SOLID
-    -- ========================================================
+    -- PANEL KONTEN
     UI.contentTop = tabY + 28 + 10
     local panel_y = UI.contentTop - 6
     local panel_h = 360
@@ -1264,11 +1244,9 @@ local function rebuild()
     elseif UI.activeTab == "Misc" then build_misc() end
 
     UI.contentBottom = panel_y + panel_h - 4
-    UI.scrollMax = math.max(0, (UI.yCursor - UI.scroll) - UI.contentBottom)
+    UI.scrollMax = math.max(0, UI.yCursor - UI.scroll - UI.contentBottom)
 
-    -- ========================================================
     -- STATUS BAR
-    -- ========================================================
     local sy = panel_y + panel_h + 8
     track(sq(UI.x + 2, sy + 2, UI.w, 24, T.shadow, true, 0, 0.55))
     track(sq(UI.x, sy, UI.w, 24, T.bg_card, true))
@@ -1282,9 +1260,7 @@ local function rebuild()
         CFG.AutoFarm and "on" or "off")
     track(txt(UI.x + PAD + 4, sy + 6, state, 10, T.txt_dim))
 
-    -- ========================================================
     -- TOAST
-    -- ========================================================
     if UI.toast and tick() < UI.toast.until_tick then
         local ty = sy + 30
         track(sq(UI.x + 2, ty + 2, UI.w, 28, T.shadow, true, 0, 0.55))
@@ -1298,7 +1274,7 @@ end
 _G.DeltaBF.GUI = { rebuild = rebuild, state = UI }
 
 -- ============================================================
--- INPUT — MOUSE + TOUCH UNIFIED
+-- INPUT
 -- ============================================================
 local function in_title(pos)
     return pos.X >= UI.x and pos.X <= UI.x + UI.w
@@ -1306,50 +1282,58 @@ local function in_title(pos)
 end
 
 local function on_pointer_down(pos)
-    if UI.destroyed then return false end
+    if UI.destroyed then return end
 
+    -- FAB dulu
     if fab_hit(pos) then
         FAB.dragging = true
         FAB.offX = pos.X - FAB.x
         FAB.offY = pos.Y - FAB.y
         FAB.moved = false
-        return true
+        return
     end
 
-    if UI.collapsed then return false end
+    if UI.collapsed then return end
 
+    -- minimize button
     local minx, miny = UI.x + UI.w - 34, UI.y + 16
     if pos.X >= minx and pos.X <= minx + 24
        and pos.Y >= miny and pos.Y <= miny + 24 then
         UI.collapsed = true
         rebuild()
-        return true
+        return
     end
 
+    -- header drag
     if in_title(pos) then
         UI.dragging = true
         UI.dragOffX = pos.X - UI.x
         UI.dragOffY = pos.Y - UI.y
-        return true
+        return
     end
 
-    for _, c in ipairs(UI.tab_clicks) do
-        if c(pos) then return true end
+    -- tab (cuma yang aktif berubah)
+    for _, zone in ipairs(UI.tab_zones) do
+        if hit_in(zone, pos) then
+            zone.fn()
+            return
+        end
     end
 
-    for _, row in ipairs(UI.rows) do
-        if row.click and row.click(pos) then return true end
-        if row.press and row.press(pos) then return true end
+    -- hitzone tombol (SEMUA tombol yang terdaftar)
+    for _, zone in ipairs(UI.hitzones) do
+        if zone.fn and hit_in(zone, pos) then
+            zone.fn()
+            return
+        end
     end
 
+    -- terakhir: scroll drag
     if in_content(pos) then
         UI.scrollDragging = true
         UI.scrollStartY = pos.Y
         UI.scrollStartOff = UI.scroll
-        return true
     end
-
-    return false
 end
 
 local function on_pointer_move(pos)
@@ -1377,8 +1361,9 @@ local function on_pointer_move(pos)
         return
     end
 
-    for _, row in ipairs(UI.rows) do
-        if row.move and row.move(pos) then return end
+    -- hover: semua hitzone dengan .hover dipanggil
+    for _, zone in ipairs(UI.hitzones) do
+        if zone.hover then zone.hover(pos) end
     end
 end
 
@@ -1400,8 +1385,10 @@ local function on_pointer_up()
     end
 
     UI.dragging = false
-    for _, row in ipairs(UI.rows) do
-        if row.release and row.release() then return end
+
+    -- release untuk slider
+    for _, zone in ipairs(UI.hitzones) do
+        if zone.release then zone.release() end
     end
 end
 
@@ -1429,7 +1416,7 @@ UIS.InputEnded:Connect(function(input)
     end
 end)
 
--- touch (mobile)
+-- touch
 UIS.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.Touch then
         on_pointer_down(input.Position)
