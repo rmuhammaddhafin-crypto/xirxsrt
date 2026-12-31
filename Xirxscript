@@ -1,11 +1,12 @@
 --[[
     ============================================================
-    XIRX — Blox Fruits Suite v6
+    XIRX — Blox Fruits Suite v7
     ============================================================
     Load:
       loadstring(game:HttpGet("https://raw.githubusercontent.com/rmuhammaddhafin-crypto/xirxsrt/main/Xirxscript?t=" .. os.time()))()
 
-    Mobile-first. Tidak ada keybind wajib.
+    Laptop: mouse + wheel scroll.
+    HP: touch drag.
     Tap ≡ di pojok kanan untuk buka/tutup GUI.
 ]]
 
@@ -83,7 +84,7 @@ end
 local function dist(a, b) return (a.Position - b.Position).Magnitude end
 
 -- ============================================================
--- DRAWING HELPERS
+-- DRAWING
 -- ============================================================
 local D = Drawing
 
@@ -125,7 +126,6 @@ local function circle(x, y, r, color, filled, thick)
         end)
         return obj
     end
-    -- fallback square
     return mk("Square", {
         Position = Vector2.new(x - r, y - r),
         Size = Vector2.new(r * 2, r * 2),
@@ -169,7 +169,7 @@ local T = {
 }
 
 -- ============================================================
--- ESP MODULE
+-- ESP
 -- ============================================================
 local ESP = { boxes = {}, labels = {}, bars = {} }
 
@@ -270,7 +270,7 @@ end
 RunService.RenderStepped:Connect(function() safe(ESP.update, ESP) end)
 
 -- ============================================================
--- TOOL EQUIP
+-- TOOL
 -- ============================================================
 local function score_tool(name)
     local n = name:lower()
@@ -301,7 +301,7 @@ local function equip_best_tool()
 end
 
 -- ============================================================
--- TARGET FINDERS
+-- TARGET
 -- ============================================================
 local function get_enemies_folder()
     return Workspace:FindFirstChild("Enemies")
@@ -374,7 +374,7 @@ local function nearest_chest(radius)
 end
 
 -- ============================================================
--- FARM ACTIONS
+-- FARM
 -- ============================================================
 local function teleport_to(part, offset)
     local r = get_root(LP); if not (r and part) then return end
@@ -473,7 +473,7 @@ local function auto_beli()
 end
 
 -- ============================================================
--- AUTO ATTACK + FAST ATTACK
+-- ATTACK
 -- ============================================================
 local AA = { target = nil, lastScan = 0, lastSwing = 0 }
 
@@ -690,7 +690,7 @@ task.spawn(function()
 end)
 
 -- ============================================================
--- PUBLIC API
+-- API
 -- ============================================================
 _G.DeltaBF = {
     config = CFG,
@@ -706,7 +706,7 @@ _G.DeltaBF = {
 }
 
 -- ============================================================
--- XIRX UI v6 — TOMBOL ON/OFF
+-- XIRX UI v7
 -- ============================================================
 local UI = {
     x = 20, y = 20, w = 340,
@@ -762,9 +762,6 @@ local function gradient_bar(x, y, w, h, c1, c2, steps)
     end
 end
 
--- ============================================================
--- WIDGETS
--- ============================================================
 local ROW_H = 36
 local PAD = 14
 
@@ -779,7 +776,9 @@ local function in_content(pos)
        and pos.Y >= UI.contentTop and pos.Y <= UI.contentBottom
 end
 
--- TOMBOL ON/OFF — baca/tulis CFG[key] langsung
+-- ============================================================
+-- WIDGETS
+-- ============================================================
 local function toggle(label, key)
     local y = row_y()
     local row_bg = track(sq(UI.x + 8, y + 2, UI.w - 16, 32, T.bg_row, true))
@@ -1069,8 +1068,12 @@ end
 -- FAB
 -- ============================================================
 local function fab_rect()
-    if FAB.x == 0 or FAB.x > Camera.ViewportSize.X then
-        FAB.x = Camera.ViewportSize.X - FAB.size - 12
+    local vs = Camera.ViewportSize
+    if FAB.x == 0 or FAB.x > vs.X or FAB.x < 0 then
+        FAB.x = vs.X - FAB.size - 12
+    end
+    if FAB.y == 0 or FAB.y > vs.Y then
+        FAB.y = 90
     end
     return FAB.x, FAB.y, FAB.size, FAB.size
 end
@@ -1088,7 +1091,6 @@ local function rebuild()
     if UI.destroyed then return end
     clear_elements()
 
-    -- FAB
     local fx, fy, fs = fab_rect()
     track(sq(fx + 2, fy + 3, fs, fs, T.shadow, true, 0, 0.5))
     track(sq(fx, fy, fs, fs, T.title, true))
@@ -1097,7 +1099,6 @@ local function rebuild()
 
     if UI.collapsed then return end
 
-    -- HEADER
     local hh = UI.h_header
     track(sq(UI.x + 2, UI.y + 3, UI.w, hh, T.shadow, true, 0, 0.5))
     track(sq(UI.x, UI.y, UI.w, hh, T.title, true))
@@ -1105,7 +1106,7 @@ local function rebuild()
     gradient_bar(UI.x, UI.y, UI.w, 3, T.accent, T.accent2, 6)
 
     track(txt(UI.x + PAD + 4, UI.y + 12, "XIRX", 19, T.white))
-    track(txt(UI.x + PAD + 4, UI.y + 34, "Blox Fruits Suite v6", 10, T.txt_dim))
+    track(txt(UI.x + PAD + 4, UI.y + 34, "Blox Fruits Suite v7", 10, T.txt_dim))
 
     local minx = UI.x + UI.w - 34
     local miny = UI.y + 16
@@ -1113,7 +1114,6 @@ local function rebuild()
     track(circle(minx + 11, miny + 11, 11, T.border, false, 1))
     track(txt(minx + 11, miny + 3, "–", 16, T.txt, true))
 
-    -- TABS
     local tabW = (UI.w - PAD * 2) / #UI.tab_order
     local tabY = UI.y + hh + 8
     for i, name in ipairs(UI.tab_order) do
@@ -1139,7 +1139,6 @@ local function rebuild()
         table.insert(UI.tab_clicks, click)
     end
 
-    -- PANEL KONTEN
     UI.contentTop = tabY + 28 + 10
     local panel_y = UI.contentTop - 6
 
@@ -1157,7 +1156,6 @@ local function rebuild()
     UI.contentBottom = panel_y + UI.panelH - 4
     UI.scrollMax = math.max(0, (UI.yCursor - UI.scroll) - UI.contentBottom)
 
-    -- STATUS BAR
     local sy = panel_y + UI.panelH + 8
     track(sq(UI.x + 2, sy + 2, UI.w, 24, T.shadow, true, 0, 0.55))
     track(sq(UI.x, sy, UI.w, 24, T.bg_card, true))
@@ -1172,7 +1170,6 @@ local function rebuild()
         dx = dx + 44
     end
 
-    -- TOAST
     if UI.toast and tick() < UI.toast.until_tick then
         local ty = sy + 30
         track(sq(UI.x + 2, ty + 2, UI.w, 28, T.shadow, true, 0, 0.55))
@@ -1186,11 +1183,25 @@ end
 _G.DeltaBF.GUI = { rebuild = rebuild, state = UI }
 
 -- ============================================================
--- INPUT
+-- INPUT — v7, mouse + touch + wheel, DPI-safe
 -- ============================================================
 local function in_title(pos)
     return pos.X >= UI.x and pos.X <= UI.x + UI.w
        and pos.Y >= UI.y and pos.Y <= UI.y + UI.h_header
+end
+
+-- fix DPI: kalau input.Position beda jauh dari GetMouseLocation, pakai yg terakhir
+local function fix_pos(pos, utype)
+    if utype == Enum.UserInputType.MouseButton1
+       or utype == Enum.UserInputType.MouseMovement then
+        local ml = UIS:GetMouseLocation()
+        local dx = math.abs(pos.X - ml.X)
+        local dy = math.abs(pos.Y - ml.Y)
+        if dx > 5 or dy > 5 then
+            return ml
+        end
+    end
+    return pos
 end
 
 local function dispatch_down(pos)
@@ -1296,19 +1307,19 @@ local function dispatch_up()
     end
 end
 
+-- MOUSE + TOUCH
 UIS.InputBegan:Connect(function(input, processed)
-    local pos = input.Position
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-       or input.UserInputType == Enum.UserInputType.Touch then
+    local ut = input.UserInputType
+    if ut == Enum.UserInputType.MouseButton1 or ut == Enum.UserInputType.Touch then
+        local pos = fix_pos(input.Position, ut)
         local in_window = pos.X >= UI.x and pos.X <= UI.x + UI.w
                       and pos.Y >= UI.y and pos.Y <= UI.y + 700
         local in_fab = fab_hit(pos)
-        if in_window or in_fab then
-            dispatch_down(pos)
-        elseif not processed then
+        if in_window or in_fab or not processed then
             dispatch_down(pos)
         end
-    elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
+    elseif ut == Enum.UserInputType.MouseButton2 then
+        local pos = fix_pos(input.Position, ut)
         if not UI.collapsed and in_title(pos) then
             UI.collapsed = true
             rebuild()
@@ -1316,17 +1327,33 @@ UIS.InputBegan:Connect(function(input, processed)
     end
 end)
 
-UIS.InputChanged:Connect(function(input)
-    local pos = input.Position
-    if input.UserInputType == Enum.UserInputType.MouseMovement
-       or input.UserInputType == Enum.UserInputType.Touch then
-        dispatch_move(pos)
+UIS.InputChanged:Connect(function(input, processed)
+    local ut = input.UserInputType
+    if ut == Enum.UserInputType.MouseMovement or ut == Enum.UserInputType.Touch then
+        local pos = fix_pos(input.Position, ut)
+        local in_window = pos.X >= UI.x and pos.X <= UI.x + UI.w
+                      and pos.Y >= UI.y and pos.Y <= UI.y + 700
+        local in_fab = fab_hit(pos)
+        if in_window or in_fab or not processed then
+            dispatch_move(pos)
+        end
+    elseif ut == Enum.UserInputType.MouseWheel then
+        if UI.destroyed or UI.collapsed then return end
+        local pos = UIS:GetMouseLocation()
+        if in_content(pos) then
+            local delta = -input.Position.Z * 30
+            local ns = math.clamp(UI.scroll + delta, 0, UI.scrollMax)
+            if ns ~= UI.scroll then
+                UI.scroll = ns
+                rebuild()
+            end
+        end
     end
 end)
 
-UIS.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-       or input.UserInputType == Enum.UserInputType.Touch then
+UIS.InputEnded:Connect(function(input, processed)
+    local ut = input.UserInputType
+    if ut == Enum.UserInputType.MouseButton1 or ut == Enum.UserInputType.Touch then
         dispatch_up()
     end
 end)
@@ -1370,4 +1397,4 @@ end)
 -- INIT
 -- ============================================================
 rebuild()
-log("Xirx v6 loaded — tap ≡ untuk buka GUI")
+log("Xirx v7 loaded — tap ≡ untuk buka GUI")
