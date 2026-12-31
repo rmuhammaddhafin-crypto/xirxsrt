@@ -1,0 +1,1497 @@
+--[[
+    ============================================================
+    XIRX — Blox Fruits Suite
+    ============================================================
+    Load:
+      loadstring(game:HttpGet("https://raw.githubusercontent.com/USER/REPO/main/xirx_bloxfruits.lua"))()
+
+    Mobile-first: semua kontrol lewat tombol di layar.
+    Keybind PC opsional (RightShift, F1..F4) — tidak wajib.
+
+    Fitur:
+      • ESP          — players, fruit, chest, mob + health bar
+      • Auto Farm    — mob / chest / fruit (radius)
+      • Auto Quest / Haki / Beli
+      • Auto Attack  — target terdekat, face, swing
+      • Fast Attack  — Tool:Activate() tiap frame (gated ke Auto Attack)
+      • Auto Equip   — tool terkuat (fruit > sword > gun > melee > aura)
+      • Godmode      — visual, restore saat off
+      • FPS Boost    — shadow/fog/particle, restore saat off
+      • WalkSpeed / JumpPower
+      • Teleport     — ke player terdekat, ke nama, ke posisi
+      • GUI Xirx     — floating button, tab pills, search, toast, status bar
+]]
+
+-- ============================================================
+-- SERVICES
+-- ============================================================
+local Players      = game:GetService("Players")
+local RunService   = game:GetService("RunService")
+local Workspace    = game:GetService("Workspace")
+local Lighting     = game:GetService("Lighting")
+local UIS          = game:GetService("UserInputService")
+local VirtualUser  = game:GetService("VirtualUser")
+
+local LP     = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+-- ============================================================
+-- CONFIG
+-- ============================================================
+local CFG = {
+    ESP              = true,
+    ESP_Players      = true,
+    ESP_Fruits       = true,
+    ESP_Chests       = true,
+    ESP_Mobs         = false,
+
+    AutoFarm         = false,
+    AutoFarmMode     = "mob",
+    AutoFarmRadius   = 500,
+
+    AutoQuest        = false,
+    AutoHaki         = false,
+    AutoBeliFruit    = false,
+
+    AutoAttack       = false,
+    FastAttack       = false,
+    AutoEquip        = true,
+    TargetPlayers    = false,
+    AttackRange      = 45,
+    SwingDelay       = 0,
+    RetargetEvery    = 0.5,
+    ToolPriority     = { "fruit", "sword", "gun", "melee", "aura", "bizarre" },
+
+    Godmode          = false,
+    FPSBoost         = false,
+    WalkSpeed        = 16,
+    JumpPower        = 50,
+
+    RefreshRate      = 0.25,
+}
+
+-- ============================================================
+-- LOG + SAFE
+-- ============================================================
+local function log(msg) print(("[Xirx] %s"):format(tostring(msg))) end
+
+local function safe(fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok then log("err: " .. tostring(err)) end
+    return ok
+end
+
+-- ============================================================
+-- UTIL
+-- ============================================================
+local function get_char(p) return p and p.Character end
+
+local function get_root(p)
+    local c = get_char(p)
+    return c and c:FindFirstChild("HumanoidRootPart")
+end
+
+local function get_hum(p)
+    local c = get_char(p)
+    return c and c:FindFirstChildOfClass("Humanoid")
+end
+
+local function alive(p)
+    local h = get_hum(p)
+    return h and h.Health > 0
+end
+
+local function dist(a, b)
+    return (a.Position - b.Position).Magnitude
+end
+
+-- ============================================================
+-- DRAWING HELPERS
+-- ============================================================
+local D = Drawing
+
+local function mk(class, props)
+    local ok, obj = pcall(function() return D.new(class) end)
+    if not ok or not obj then return nil end
+    for k, v in pairs(props or {}) do
+        pcall(function() obj[k] = v end)
+    end
+    return obj
+end
+
+local function sq(x, y, w, h, color, filled, thick, trans)
+    return mk("Square", {
+        Position = Vector2.new(x, y),
+        Size     = Vector2.new(w, h),
+        Color    = color,
+        Filled   = filled or false,
+        Thickness = thick or 1,
+        Transparency = trans or 0,
+        Visible  = true,
+    })
+end
+
+local function txt(x, y, s, size, color, center)
+    return mk("Text", {
+        Position = Vector2.new(x, y),
+        Text     = s,
+        Size     = size or 13,
+        Color    = color or Color3.fromRGB(230, 230, 240),
+        Center   = center or false,
+        Outline  = true,
+        Visible  = true,
+    })
+end
+
+local function circle(x, y, r, color, filled, thick)
+    return mk("Circle", {
+        Position = Vector2.new(x, y),
+        Radius   = r,
+        Color    = color,
+        Filled   = filled or false,
+        Thickness = thick or 1,
+        Visible  = true,
+    })
+end
+
+local function world_to_screen(pos)
+    local ok, sp = pcall(function()
+        return Camera:WorldToViewportPoint(pos)
+    end)
+    if not ok or sp.Z <= 0 then return nil end
+    return Vector2.new(sp.X, sp.Y), sp.Z
+end
+
+-- ============================================================
+-- THEME — Xirx Dark Glass
+-- ============================================================
+local T = {
+    bg        = Color3.fromRGB(14, 14, 20),
+    bg_card   = Color3.fromRGB(22, 22, 30),
+    bg_row    = Color3.fromRGB(26, 26, 36),
+    bg_hover  = Color3.fromRGB(36, 36, 50),
+    bg_input  = Color3.fromRGB(18, 18, 26),
+    title     = Color3.fromRGB(28, 28, 40),
+    border    = Color3.fromRGB(46, 46, 62),
+    accent    = Color3.fromRGB(120, 80, 255),
+    accent2   = Color3.fromRGB(0, 190, 255),
+    accent3   = Color3.fromRGB(255, 80, 180),
+    on        = Color3.fromRGB(70, 220, 140),
+    off       = Color3.fromRGB(60, 60, 76),
+    txt       = Color3.fromRGB(235, 235, 245),
+    txt_dim   = Color3.fromRGB(140, 140, 160),
+    txt_mute  = Color3.fromRGB(95, 95, 115),
+    danger    = Color3.fromRGB(255, 90, 100),
+    gold      = Color3.fromRGB(255, 200, 80),
+    shadow    = Color3.fromRGB(0, 0, 0),
+    white     = Color3.fromRGB(255, 255, 255),
+}
+
+-- ============================================================
+-- ESP MODULE
+-- ============================================================
+local ESP = { boxes = {}, labels = {}, bars = {} }
+
+function ESP:create(id)
+    if self.boxes[id] then return end
+    self.boxes[id] = mk("Square", {
+        Color = T.accent3, Thickness = 1, Filled = false, Visible = false,
+    })
+    self.labels[id] = mk("Text", {
+        Color = T.txt, Size = 13, Center = true, Outline = true, Visible = false,
+    })
+    self.bars[id] = mk("Square", {
+        Color = T.on, Filled = true, Visible = false,
+    })
+end
+
+function ESP:destroy(id)
+    for _, t in ipairs({ self.boxes, self.labels, self.bars }) do
+        if t[id] then
+            pcall(function() t[id]:Remove() end)
+            t[id] = nil
+        end
+    end
+end
+
+function ESP:clear_all()
+    for id in pairs(self.boxes) do self:destroy(id) end
+end
+
+function ESP:draw(id, root, name, color, cam_pos)
+    self:create(id)
+    local box, label, bar = self.boxes[id], self.labels[id], self.bars[id]
+    if not (box and label and root) then return end
+
+    local pos = world_to_screen(root.Position)
+    if not pos then
+        box.Visible = false
+        label.Visible = false
+        bar.Visible = false
+        return
+    end
+
+    local d = (root.Position - cam_pos).Magnitude
+    local size = math.clamp(1800 / d, 22, 100)
+    local bx, by = pos.X - size / 2, pos.Y - size * 0.95
+
+    box.Size = Vector2.new(size, size * 1.85)
+    box.Position = Vector2.new(bx, by)
+    box.Color = color
+    box.Visible = true
+
+    local hum = root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
+    if hum and hum.MaxHealth > 0 then
+        local pct = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
+        bar.Size = Vector2.new(3, size * 1.85 * pct)
+        bar.Position = Vector2.new(bx - 6, by + size * 1.85 * (1 - pct))
+        bar.Color = pct > 0.5 and T.on or (pct > 0.25 and T.gold or T.danger)
+        bar.Visible = true
+    else
+        bar.Visible = false
+    end
+
+    label.Position = Vector2.new(pos.X, by - 16)
+    label.Text = ("%s  [%dm]"):format(name, math.floor(d))
+    label.Color = color
+    label.Visible = true
+end
+
+function ESP:update()
+    if not CFG.ESP then
+        self:clear_all()
+        return
+    end
+
+    local cam_pos = Camera.CFrame.Position
+    local seen = {}
+
+    if CFG.ESP_Players then
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LP then
+                local r = get_root(plr)
+                if r then
+                    local id = "p_" .. plr.Name
+                    seen[id] = true
+                    self:draw(id, r, plr.Name, T.accent3, cam_pos)
+                end
+            end
+        end
+    end
+
+    if CFG.ESP_Fruits then
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if obj.Name == "Fruit" and obj:IsA("BasePart") then
+                local id = "f_" .. obj:GetDebugId()
+                seen[id] = true
+                self:draw(id, obj, "Fruit", T.gold, cam_pos)
+            end
+        end
+    end
+
+    if CFG.ESP_Chests then
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if (obj.Name == "Chest" or obj.Name == "Chest2") and obj:IsA("BasePart") then
+                local id = "c_" .. obj:GetDebugId()
+                seen[id] = true
+                self:draw(id, obj, "Chest", T.accent2, cam_pos)
+            end
+        end
+    end
+
+    if CFG.ESP_Mobs then
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if obj:IsA("Model") and obj ~= LP.Character then
+                local hum = obj:FindFirstChildOfClass("Humanoid")
+                local hrp = obj:FindFirstChild("HumanoidRootPart")
+                if hum and hrp and hum.Health > 0 then
+                    local id = "m_" .. obj:GetDebugId()
+                    seen[id] = true
+                    self:draw(id, hrp, obj.Name, T.accent, cam_pos)
+                end
+            end
+        end
+    end
+
+    for id in pairs(self.boxes) do
+        if not seen[id] then self:destroy(id) end
+    end
+end
+
+RunService.RenderStepped:Connect(function()
+    safe(ESP.update, ESP)
+end)
+
+-- ============================================================
+-- TOOL EQUIP
+-- ============================================================
+local function score_tool(name)
+    local n = name:lower()
+    for i, key in ipairs(CFG.ToolPriority) do
+        if n:find(key) then return #CFG.ToolPriority - i + 1 end
+    end
+    return 0
+end
+
+local function equip_best_tool()
+    local char = LP.Character
+    if not char then return nil end
+
+    local best, bs = nil, 0
+    for _, t in ipairs(char:GetChildren()) do
+        if t:IsA("Tool") then
+            local s = score_tool(t.Name)
+            if s > bs then best, bs = t, s end
+        end
+    end
+
+    if best then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then pcall(function() hum:EquipTool(best) end) end
+        return best
+    end
+
+    for _, t in ipairs(char:GetChildren()) do
+        if t:IsA("Tool") then return t end
+    end
+    return nil
+end
+
+-- ============================================================
+-- TARGET FINDERS
+-- ============================================================
+local function nearest_mob(radius)
+    local mr = get_root(LP)
+    if not mr then return nil end
+    local best, bd = nil, radius
+    for _, o in ipairs(Workspace:GetDescendants()) do
+        if o:IsA("Model") and o ~= LP.Character then
+            local h = o:FindFirstChildOfClass("Humanoid")
+            local r = o:FindFirstChild("HumanoidRootPart")
+            if h and r and h.Health > 0 then
+                local d = dist(mr, r)
+                if d < bd then best, bd = o, d end
+            end
+        end
+    end
+    return best
+end
+
+local function nearest_player(radius)
+    local mr = get_root(LP)
+    if not mr then return nil end
+    local best, bd = nil, radius
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP and alive(p) then
+            local r = get_root(p)
+            if r then
+                local d = dist(mr, r)
+                if d < bd then best, bd = p, d end
+            end
+        end
+    end
+    return best
+end
+
+local function nearest_fruit(radius)
+    local mr = get_root(LP)
+    if not mr then return nil end
+    local best, bd = nil, radius
+    for _, o in ipairs(Workspace:GetDescendants()) do
+        if o.Name == "Fruit" and o:IsA("BasePart") then
+            local d = dist(mr, o)
+            if d < bd then best, bd = o, d end
+        end
+    end
+    return best
+end
+
+local function nearest_chest(radius)
+    local mr = get_root(LP)
+    if not mr then return nil end
+    local best, bd = nil, radius
+    for _, o in ipairs(Workspace:GetDescendants()) do
+        if (o.Name == "Chest" or o.Name == "Chest2") and o:IsA("BasePart") then
+            local d = dist(mr, o)
+            if d < bd then best, bd = o, d end
+        end
+    end
+    return best
+end
+
+-- ============================================================
+-- FARM ACTIONS
+-- ============================================================
+local function teleport_to(part, offset)
+    local r = get_root(LP)
+    if not (r and part) then return end
+    r.CFrame = part.CFrame * (offset or CFrame.new(0, 3, 0))
+end
+
+local function trigger_prompt(part)
+    if not part then return end
+    for _, o in ipairs(part:GetDescendants()) do
+        if o:IsA("ProximityPrompt") then
+            pcall(function() firesignal(o.PromptButtonHoldBegan) end)
+            pcall(function() firesignal(o.PromptButtonHoldEnded) end)
+        end
+    end
+end
+
+local function farm_mob()
+    local mob = nearest_mob(CFG.AutoFarmRadius)
+    if not mob then return end
+    local hrp = mob:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    local r = get_root(LP)
+    if not r then return end
+    r.CFrame = CFrame.new(hrp.Position - hrp.CFrame.LookVector * 3, hrp.Position)
+end
+
+local function farm_chest()
+    local c = nearest_chest(CFG.AutoFarmRadius)
+    if not c then return end
+    teleport_to(c)
+    trigger_prompt(c)
+end
+
+local function farm_fruit()
+    local f = nearest_fruit(CFG.AutoFarmRadius)
+    if not f then return end
+    teleport_to(f)
+    trigger_prompt(f)
+end
+
+local function auto_quest()
+    for _, o in ipairs(Workspace:GetDescendants()) do
+        if o:IsA("ProximityPrompt") and o.ActionText:lower():find("quest") then
+            local p = o.Parent
+            if p and p:IsA("BasePart") then
+                teleport_to(p)
+                pcall(function() firesignal(o.PromptButtonHoldBegan) end)
+                pcall(function() firesignal(o.PromptButtonHoldEnded) end)
+                return
+            end
+        end
+    end
+end
+
+local function auto_haki()
+    for _, o in ipairs(Workspace:GetDescendants()) do
+        if o:IsA("ProximityPrompt") and o.ActionText:lower():find("haki") then
+            pcall(function() firesignal(o.PromptButtonHoldBegan) end)
+            pcall(function() firesignal(o.PromptButtonHoldEnded) end)
+        end
+    end
+end
+
+local function auto_beli()
+    for _, o in ipairs(Workspace:GetDescendants()) do
+        if o:IsA("ProximityPrompt") then
+            local a = o.ActionText:lower()
+            if a:find("buy") or a:find("fruit") then
+                pcall(function() firesignal(o.PromptButtonHoldBegan) end)
+                pcall(function() firesignal(o.PromptButtonHoldEnded) end)
+                return
+            end
+        end
+    end
+end
+
+-- ============================================================
+-- AUTO ATTACK + FAST ATTACK
+-- ============================================================
+local AA = { target = nil, lastScan = 0, lastSwing = 0 }
+
+local function pick_target()
+    local now = tick()
+    if AA.target and now - AA.lastScan < CFG.RetargetEvery then
+        if typeof(AA.target) == "Instance" and AA.target.Parent then
+            local h = AA.target:FindFirstChildOfClass("Humanoid")
+            local r = AA.target:FindFirstChild("HumanoidRootPart")
+            if h and r and h.Health > 0 then
+                local mr = get_root(LP)
+                if mr and dist(mr, r) <= CFG.AttackRange * 1.5 then
+                    return AA.target
+                end
+            end
+        end
+    end
+    AA.lastScan = now
+    if CFG.TargetPlayers then
+        AA.target = nearest_player(CFG.AttackRange) or nearest_mob(CFG.AttackRange)
+    else
+        AA.target = nearest_mob(CFG.AttackRange) or nearest_player(CFG.AttackRange)
+    end
+    return AA.target
+end
+
+local function face_target(t)
+    local mr = get_root(LP)
+    local tr = t and t:FindFirstChild("HumanoidRootPart")
+    if not (mr and tr) then return end
+    local d = tr.Position - mr.Position
+    if d.Magnitude < 0.01 then return end
+    mr.CFrame = CFrame.new(mr.Position, mr.Position + Vector3.new(d.X, 0, d.Z))
+end
+
+local function swing(tool)
+    if not tool then return end
+    pcall(function() tool:Activate() end)
+    pcall(function()
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton1(Vector2.new(0, 0))
+    end)
+end
+
+RunService.RenderStepped:Connect(function()
+    if not (CFG.FastAttack and CFG.AutoAttack) then return end
+    local tool = CFG.AutoEquip and equip_best_tool() or nil
+    if not tool then
+        local char = LP.Character
+        if char then
+            for _, t in ipairs(char:GetChildren()) do
+                if t:IsA("Tool") then tool = t; break end
+            end
+        end
+    end
+    swing(tool)
+end)
+
+RunService.Heartbeat:Connect(function()
+    if not CFG.AutoAttack then return end
+    local target = pick_target()
+    if not target then return end
+    if CFG.AutoEquip then equip_best_tool() end
+    pcall(function() face_target(target) end)
+    if not CFG.FastAttack then
+        local now = tick()
+        if now - AA.lastSwing >= CFG.SwingDelay then
+            AA.lastSwing = now
+            local char = LP.Character
+            local tool
+            if char then
+                for _, t in ipairs(char:GetChildren()) do
+                    if t:IsA("Tool") then tool = t; break end
+                end
+            end
+            swing(tool)
+        end
+    end
+end)
+
+-- ============================================================
+-- GODMODE / FPS / SPEED
+-- ============================================================
+local snap = { health = nil, shadows = nil, fog_end = nil, particles = nil }
+local gm_was, fps_was = CFG.Godmode, CFG.FPSBoost
+
+local function snapshot_take()
+    local hum = get_hum(LP)
+    if hum and snap.health == nil then
+        snap.health = { max = hum.MaxHealth, cur = hum.Health }
+    end
+    if snap.shadows == nil then
+        snap.shadows = Lighting.GlobalShadows
+        snap.fog_end = Lighting.FogEnd
+    end
+    if snap.particles == nil then
+        snap.particles = {}
+        for _, o in ipairs(Workspace:GetDescendants()) do
+            if o:IsA("ParticleEmitter") then snap.particles[o] = o.Enabled end
+        end
+    end
+end
+
+local function restore_gm()
+    local hum = get_hum(LP)
+    if hum and snap.health then
+        pcall(function()
+            hum.MaxHealth = snap.health.max
+            hum.Health = snap.health.cur
+        end)
+    end
+    snap.health = nil
+end
+
+local function restore_fps()
+    if snap.shadows ~= nil then
+        pcall(function()
+            Lighting.GlobalShadows = snap.shadows
+            Lighting.FogEnd = snap.fog_end
+        end)
+    end
+    if snap.particles then
+        for o, was in pairs(snap.particles) do
+            if o and o.Parent then
+                pcall(function() o.Enabled = was end)
+            end
+        end
+    end
+    snap.shadows = nil
+    snap.fog_end = nil
+    snap.particles = nil
+end
+
+local function apply_gm()
+    local hum = get_hum(LP)
+    if hum then
+        pcall(function()
+            hum.MaxHealth = math.huge
+            hum.Health = math.huge
+        end)
+    end
+end
+
+local function apply_fps()
+    pcall(function()
+        Lighting.GlobalShadows = false
+        Lighting.FogEnd = 9e9
+        for _, o in ipairs(Workspace:GetDescendants()) do
+            if o:IsA("ParticleEmitter") then o.Enabled = false end
+        end
+    end)
+end
+
+local function apply_speed()
+    local hum = get_hum(LP)
+    if hum then
+        pcall(function()
+            hum.WalkSpeed = CFG.WalkSpeed
+            hum.JumpPower = CFG.JumpPower
+        end)
+    end
+end
+
+RunService.Heartbeat:Connect(function()
+    if CFG.Godmode and not gm_was then snapshot_take() end
+    if not CFG.Godmode and gm_was then restore_gm() end
+    gm_was = CFG.Godmode
+
+    if CFG.FPSBoost and not fps_was then snapshot_take() end
+    if not CFG.FPSBoost and fps_was then restore_fps() end
+    fps_was = CFG.FPSBoost
+
+    if CFG.Godmode then apply_gm() end
+    if CFG.FPSBoost then apply_fps() end
+end)
+
+-- ============================================================
+-- TELEPORT
+-- ============================================================
+local function tp_player(name)
+    local t = Players:FindFirstChild(name)
+    local tr = get_root(t)
+    local r = get_root(LP)
+    if tr and r then
+        r.CFrame = tr.CFrame * CFrame.new(0, 0, 4)
+        return true
+    end
+    return false
+end
+
+local function tp_nearest()
+    local mr = get_root(LP)
+    if not mr then return end
+    local best, bd = nil, math.huge
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP then
+            local r = get_root(p)
+            if r then
+                local d = dist(mr, r)
+                if d < bd then best, bd = r, d end
+            end
+        end
+    end
+    if best then
+        pcall(function() mr.CFrame = best.CFrame * CFrame.new(0, 0, 5) end)
+    end
+end
+
+local function tp_pos(pos)
+    local r = get_root(LP)
+    if r then
+        r.CFrame = CFrame.new(pos)
+        return true
+    end
+    return false
+end
+
+-- ============================================================
+-- FARM LOOP
+-- ============================================================
+local running = true
+
+task.spawn(function()
+    while running do
+        safe(function()
+            if CFG.AutoFarm then
+                if CFG.AutoFarmMode == "mob" then farm_mob()
+                elseif CFG.AutoFarmMode == "chest" then farm_chest()
+                elseif CFG.AutoFarmMode == "fruit" then farm_fruit()
+                end
+            end
+            if CFG.AutoQuest then auto_quest() end
+            if CFG.AutoHaki then auto_haki() end
+            if CFG.AutoBeliFruit then auto_beli() end
+            apply_speed()
+        end)
+        task.wait(CFG.RefreshRate)
+    end
+end)
+
+-- ============================================================
+-- PUBLIC API
+-- ============================================================
+_G.DeltaBF = {
+    config = CFG,
+    teleport_player = tp_player,
+    teleport_nearest = tp_nearest,
+    teleport_pos = tp_pos,
+    set_auto_farm = function(e, m)
+        CFG.AutoFarm = e
+        if m then CFG.AutoFarmMode = m end
+    end,
+    set_auto_attack = function(e, f)
+        CFG.AutoAttack = e
+        if f ~= nil then CFG.FastAttack = f end
+    end,
+    set_esp = function(e) CFG.ESP = e end,
+    set_speed = function(n) CFG.WalkSpeed = n end,
+    set_jump = function(n) CFG.JumpPower = n end,
+    stop = function() running = false end,
+}
+
+-- ============================================================
+-- XIRX UI — MOBILE-FIRST
+-- ============================================================
+local UI = {
+    x = 60, y = 60, w = 340,
+    h_header = 56,
+    collapsed = false,
+    dragging = false,
+    dragOffX = 0, dragOffY = 0,
+    elements = {},
+    rows = {},
+    tab_clicks = {},
+    activeTab = "Main",
+    yCursor = 0,
+    destroyed = false,
+    search = "",
+    searchFocus = false,
+    toast = nil,
+    contentTop = 0,
+    contentBottom = 0,
+    scroll = 0,
+    scrollMax = 0,
+    scrollDragging = false,
+    scrollStartY = 0,
+    scrollStartOff = 0,
+    tab_order = { "Main", "Visual", "Misc" },
+}
+
+-- floating button
+local FAB = {
+    x = 0, y = 90, size = 44,
+    dragging = false, offX = 0, offY = 0, moved = false,
+}
+
+local function track(d)
+    if d then table.insert(UI.elements, d) end
+    return d
+end
+
+local function clear_elements()
+    for _, d in ipairs(UI.elements) do
+        pcall(function() d:Remove() end)
+    end
+    UI.elements = {}
+    UI.rows = {}
+    UI.tab_clicks = {}
+end
+
+local function toast(msg)
+    UI.toast = { text = msg, until_tick = tick() + 1.6 }
+end
+
+-- ============================================================
+-- ROW LAYOUT
+-- ============================================================
+local ROW_H = 32
+local PAD = 12
+
+local function row_y()
+    local y = UI.yCursor - UI.scroll
+    UI.yCursor = UI.yCursor + ROW_H
+    return y
+end
+
+local function in_content(pos)
+    return pos.X >= UI.x and pos.X <= UI.x + UI.w
+       and pos.Y >= UI.contentTop and pos.Y <= UI.contentBottom
+end
+
+-- ============================================================
+-- WIDGETS
+-- ============================================================
+local function toggle(label, getter, setter)
+    local y = row_y()
+    local row_bg = track(sq(UI.x + 6, y + 2, UI.w - 12, 26, T.bg_row, true))
+    track(txt(UI.x + PAD, y + 6, label, 14, T.txt))
+
+    local bx = UI.x + UI.w - PAD - 44
+    local bg = track(sq(bx, y + 6, 44, 20, T.off, true))
+    local knob = track(sq(bx + 2, y + 8, 16, 16, T.white, true))
+    local glow = track(sq(bx - 1, y + 5, 46, 22, T.accent, false, 1, 1))
+    glow.Transparency = 1
+
+    local function refresh()
+        local on = getter()
+        bg.Color = on and T.on or T.off
+        knob.Position = Vector2.new(on and (bx + 26) or (bx + 2), y + 8)
+        glow.Transparency = on and 0.55 or 1
+        glow.Color = on and T.on or T.off
+    end
+
+    local function click(pos)
+        if pos.X >= bx and pos.X <= bx + 44
+           and pos.Y >= y + 6 and pos.Y <= y + 26 then
+            setter(not getter())
+            refresh()
+            toast(label .. (getter() and " ON" or " OFF"))
+            return true
+        end
+        return false
+    end
+
+    local function move(pos)
+        local hit = pos.X >= UI.x + 6 and pos.X <= UI.x + UI.w - 6
+                 and pos.Y >= y + 2 and pos.Y <= y + 28
+        row_bg.Color = hit and T.bg_hover or T.bg_row
+        return false
+    end
+
+    refresh()
+    table.insert(UI.rows, { click = click, refresh = refresh, move = move })
+end
+
+local function slider(label, min, max, getter, setter, suffix)
+    local y = row_y()
+    local row_bg = track(sq(UI.x + 6, y + 2, UI.w - 12, 28, T.bg_row, true))
+    track(txt(UI.x + PAD, y + 5, label, 13, T.txt))
+    local val = track(txt(UI.x + UI.w - PAD - 4, y + 5, "", 13, T.accent2))
+
+    local tx = UI.x + PAD
+    local tw = UI.w - PAD * 2 - 58
+    local ty = y + 23
+
+    track(sq(tx, ty, tw, 4, T.off, true))
+    local fill = track(sq(tx, ty, 0, 4, T.accent, true))
+    local knob = track(circle(tx, ty + 2, 6, T.white, true, 1))
+    local knob_out = track(circle(tx, ty + 2, 6, T.accent, false, 1))
+
+    local function refresh()
+        local v = getter()
+        local a = math.clamp((v - min) / (max - min), 0, 1)
+        val.Text = ("%s%s"):format(tostring(math.floor(v * 100) / 100), suffix or "")
+        val.Position = Vector2.new(UI.x + UI.w - PAD - 48, y + 5)
+        fill.Size = Vector2.new(tw * a, 4)
+        knob.Position = Vector2.new(tx + tw * a, ty + 2)
+        knob_out.Position = Vector2.new(tx + tw * a, ty + 2)
+    end
+
+    local dragging = false
+    local function press(pos)
+        if pos.Y >= ty - 8 and pos.Y <= ty + 12
+           and pos.X >= tx - 8 and pos.X <= tx + tw + 8 then
+            dragging = true
+            local a = math.clamp((pos.X - tx) / tw, 0, 1)
+            setter(min + (max - min) * a)
+            refresh()
+            return true
+        end
+        return false
+    end
+    local function move(pos)
+        if dragging then
+            local a = math.clamp((pos.X - tx) / tw, 0, 1)
+            setter(min + (max - min) * a)
+            refresh()
+            return true
+        end
+        local hit = pos.X >= UI.x + 6 and pos.X <= UI.x + UI.w - 6
+                 and pos.Y >= y + 2 and pos.Y <= y + 30
+        row_bg.Color = hit and T.bg_hover or T.bg_row
+        return false
+    end
+    local function release()
+        if dragging then dragging = false; return true end
+        return false
+    end
+
+    refresh()
+    table.insert(UI.rows, { press = press, move = move, release = release, refresh = refresh })
+end
+
+local function dropdown(label, options, getter, setter)
+    local y = row_y()
+    local row_bg = track(sq(UI.x + 6, y + 2, UI.w - 12, 26, T.bg_row, true))
+    track(txt(UI.x + PAD, y + 6, label, 13, T.txt))
+
+    local bx = UI.x + UI.w - PAD - 130
+    local bg = track(sq(bx, y + 4, 130, 22, T.bg_input, true))
+    local bd = track(sq(bx, y + 4, 130, 22, T.border, false, 1))
+    local val = track(txt(bx + 8, y + 7, "", 12, T.accent2))
+    track(txt(bx + 112, y + 6, "▼", 10, T.txt_dim))
+
+    local hover = false
+    local function refresh() val.Text = tostring(getter()) end
+
+    local function hit(pos)
+        return pos.X >= bx and pos.X <= bx + 130
+           and pos.Y >= y + 4 and pos.Y <= y + 26
+    end
+
+    local function click(pos)
+        if hit(pos) then
+            local cur = tostring(getter())
+            local idx = 1
+            for i, o in ipairs(options) do
+                if tostring(o) == cur then idx = i; break end
+            end
+            idx = idx % #options + 1
+            setter(options[idx])
+            refresh()
+            return true
+        end
+        return false
+    end
+
+    local function move(pos)
+        local nh = hit(pos)
+        if nh ~= hover then
+            hover = nh
+            bg.Color = hover and T.bg_hover or T.bg_input
+            bd.Color = hover and T.accent or T.border
+        end
+        local rh = pos.X >= UI.x + 6 and pos.X <= UI.x + UI.w - 6
+                and pos.Y >= y + 2 and pos.Y <= y + 28
+        row_bg.Color = rh and T.bg_hover or T.bg_row
+        return false
+    end
+
+    refresh()
+    table.insert(UI.rows, { click = click, move = move, refresh = refresh })
+end
+
+local function button(label, color, callback)
+    local y = row_y()
+    local x = UI.x + PAD
+    local w = UI.w - PAD * 2
+
+    local bg = track(sq(x, y + 2, w, 26, color or T.bg_card, true))
+    local bd = track(sq(x, y + 2, w, 26, T.border, false, 1))
+    local lbl = track(txt(x + w / 2, y + 7, label, 13, T.txt, true))
+
+    local hover = false
+    local base_color = color or T.bg_card
+
+    local function hit(pos)
+        return pos.X >= x and pos.X <= x + w
+           and pos.Y >= y + 2 and pos.Y <= y + 28
+    end
+
+    local function click(pos)
+        if hit(pos) then
+            pcall(callback)
+            return true
+        end
+        return false
+    end
+
+    local function move(pos)
+        local nh = hit(pos)
+        if nh ~= hover then
+            hover = nh
+            if color == T.danger then
+                bg.Color = hover and Color3.fromRGB(220, 50, 60) or T.danger
+            else
+                bg.Color = hover and T.bg_hover or base_color
+            end
+            bd.Color = hover and T.accent or T.border
+            lbl.Color = hover and T.white or T.txt
+        end
+        return false
+    end
+
+    table.insert(UI.rows, { click = click, move = move })
+end
+
+local function section(label)
+    local y = row_y()
+    track(sq(UI.x + PAD, y + 8, 3, 14, T.accent, true))
+    track(txt(UI.x + PAD + 10, y + 6, label:upper(), 11, T.txt_dim))
+end
+
+local function divider()
+    local y = row_y()
+    track(sq(UI.x + PAD, y + 15, UI.w - PAD * 2, 1, T.border, true))
+end
+
+-- ============================================================
+-- SEARCH BAR
+-- ============================================================
+local function search_bar()
+    local y = UI.yCursor - UI.scroll
+    UI.yCursor = UI.yCursor + 34
+
+    local x = UI.x + PAD
+    local w = UI.w - PAD * 2
+    local bg = track(sq(x, y + 2, w, 28, T.bg_input, true))
+    local bd = track(sq(x, y + 2, w, 28, UI.searchFocus and T.accent or T.border, false, 1))
+    local lbl = track(txt(x + 8, y + 8,
+        UI.search == "" and "Cari fitur..." or UI.search,
+        12, UI.search == "" and T.txt_mute or T.txt))
+
+    local function hit(pos)
+        return pos.X >= x and pos.X <= x + w
+           and pos.Y >= y + 2 and pos.Y <= y + 30
+    end
+
+    local function click(pos)
+        if hit(pos) then
+            UI.searchFocus = true
+            bd.Color = T.accent
+            -- fokus via TextBox tidak possible di Drawing; user pakai VirtualUser keyboard
+            return true
+        end
+        return false
+    end
+
+    table.insert(UI.rows, { click = click })
+end
+
+-- ============================================================
+-- BUILD TAB CONTENT
+-- ============================================================
+local function build_main()
+    search_bar()
+    section("Farm")
+    toggle("Auto Farm",
+        function() return CFG.AutoFarm end,
+        function(v) CFG.AutoFarm = v end)
+    dropdown("Mode", { "mob", "chest", "fruit" },
+        function() return CFG.AutoFarmMode end,
+        function(v) CFG.AutoFarmMode = v end)
+    slider("Radius", 50, 1000,
+        function() return CFG.AutoFarmRadius end,
+        function(v) CFG.AutoFarmRadius = v end, " stud")
+    toggle("Auto Quest",
+        function() return CFG.AutoQuest end,
+        function(v) CFG.AutoQuest = v end)
+    toggle("Auto Haki",
+        function() return CFG.AutoHaki end,
+        function(v) CFG.AutoHaki = v end)
+    toggle("Auto Beli Fruit",
+        function() return CFG.AutoBeliFruit end,
+        function(v) CFG.AutoBeliFruit = v end)
+
+    divider()
+    section("Combat")
+    toggle("Auto Attack",
+        function() return CFG.AutoAttack end,
+        function(v) CFG.AutoAttack = v end)
+    toggle("Fast Attack",
+        function() return CFG.FastAttack end,
+        function(v) CFG.FastAttack = v end)
+    toggle("Auto Equip",
+        function() return CFG.AutoEquip end,
+        function(v) CFG.AutoEquip = v end)
+    toggle("Target Players (PvP)",
+        function() return CFG.TargetPlayers end,
+        function(v) CFG.TargetPlayers = v end)
+    slider("Attack Range", 5, 120,
+        function() return CFG.AttackRange end,
+        function(v) CFG.AttackRange = v end, " stud")
+    slider("Swing Delay", 0, 0.5,
+        function() return CFG.SwingDelay end,
+        function(v) CFG.SwingDelay = v end, "s")
+end
+
+local function build_visual()
+    section("ESP")
+    toggle("ESP Master",
+        function() return CFG.ESP end,
+        function(v) CFG.ESP = v end)
+    toggle("ESP Players",
+        function() return CFG.ESP_Players end,
+        function(v) CFG.ESP_Players = v end)
+    toggle("ESP Fruits",
+        function() return CFG.ESP_Fruits end,
+        function(v) CFG.ESP_Fruits = v end)
+    toggle("ESP Chests",
+        function() return CFG.ESP_Chests end,
+        function(v) CFG.ESP_Chests = v end)
+    toggle("ESP Mobs",
+        function() return CFG.ESP_Mobs end,
+        function(v) CFG.ESP_Mobs = v end)
+
+    divider()
+    section("Player")
+    toggle("Godmode (visual)",
+        function() return CFG.Godmode end,
+        function(v) CFG.Godmode = v end)
+    toggle("FPS Boost",
+        function() return CFG.FPSBoost end,
+        function(v) CFG.FPSBoost = v end)
+    slider("WalkSpeed", 16, 200,
+        function() return CFG.WalkSpeed end,
+        function(v) CFG.WalkSpeed = v end, "")
+    slider("JumpPower", 50, 500,
+        function() return CFG.JumpPower end,
+        function(v) CFG.JumpPower = v end, "")
+end
+
+local function build_misc()
+    section("Loop")
+    slider("Refresh Rate", 0.05, 1,
+        function() return CFG.RefreshRate end,
+        function(v) CFG.RefreshRate = v end, "s")
+
+    divider()
+    section("Teleport")
+    button("Teleport ke Player Terdekat", nil, tp_nearest)
+
+    divider()
+    section("Danger")
+    button("Reset Character", T.danger, function()
+        local char = LP.Character
+        if char then
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum then hum.Health = 0 end
+        end
+    end)
+    button("Destroy GUI & Stop", T.danger, function()
+        running = false
+        CFG.AutoFarm = false
+        CFG.AutoAttack = false
+        CFG.FastAttack = false
+        ESP:clear_all()
+        clear_elements()
+        UI.destroyed = true
+        _G.DeltaBF = nil
+    end)
+end
+
+-- ============================================================
+-- FLOATING BUTTON
+-- ============================================================
+local function fab_rect()
+    if FAB.x == 0 then
+        FAB.x = Camera.ViewportSize.X - FAB.size - 12
+    end
+    return FAB.x, FAB.y, FAB.size, FAB.size
+end
+
+local function fab_hit(pos)
+    local fx, fy, fs = fab_rect()
+    return pos.X >= fx and pos.X <= fx + fs
+       and pos.Y >= fy and pos.Y <= fy + fs
+end
+
+-- ============================================================
+-- REBUILD
+-- ============================================================
+local function rebuild()
+    if UI.destroyed then return end
+    clear_elements()
+
+    -- FAB selalu ada
+    local fx, fy, fs = fab_rect()
+    track(sq(fx + 2, fy + 2, fs, fs, T.shadow, true, 0, 0.5))
+    track(sq(fx, fy, fs, fs, T.title, true))
+    track(sq(fx, fy, fs, fs, T.accent, false, 2))
+    track(txt(fx + fs / 2, fy + fs / 2 - 12, "≡", 26, T.white, true))
+
+    if UI.collapsed then
+        return
+    end
+
+    -- header
+    local hh = UI.h_header
+    track(sq(UI.x + 2, UI.y + 2, UI.w, hh, T.shadow, true, 0, 0.5))
+    track(sq(UI.x, UI.y, UI.w, hh, T.title, true))
+    track(sq(UI.x, UI.y, UI.w, hh, T.border, false, 1))
+
+    -- accent strip
+    track(sq(UI.x, UI.y, 3, hh, T.accent, true))
+    track(sq(UI.x, UI.y, UI.w, 2, T.accent, true))
+
+    -- brand
+    track(txt(UI.x + PAD + 4, UI.y + 10, "XIRX", 17, T.white))
+    track(txt(UI.x + PAD + 4, UI.y + 30, "Blox Fruits Suite", 10, T.txt_dim))
+
+    -- minimize button
+    local minx = UI.x + UI.w - 32
+    local miny = UI.y + 14
+    track(sq(minx, miny, 22, 22, T.bg_card, true))
+    track(sq(minx, miny, 22, 22, T.border, false, 1))
+    track(txt(minx + 11, miny + 3, "–", 16, T.txt, true))
+
+    -- tab pills
+    local tabW = (UI.w - PAD * 2) / #UI.tab_order
+    local tabY = UI.y + hh + 8
+    for i, name in ipairs(UI.tab_order) do
+        local tx = UI.x + PAD + tabW * (i - 1)
+        local active = UI.activeTab == name
+
+        track(sq(tx, tabY, tabW - 4, 26,
+            active and T.accent or T.bg_card, true))
+        track(sq(tx, tabY, tabW - 4, 26,
+            active and T.accent or T.border, false, 1))
+        track(txt(tx + (tabW - 4) / 2, tabY + 6, name, 12,
+            active and T.white or T.txt_dim, true))
+
+        local click = function(pos)
+            if pos.X >= tx and pos.X <= tx + tabW - 4
+               and pos.Y >= tabY and pos.Y <= tabY + 26 then
+                UI.activeTab = name
+                UI.scroll = 0
+                rebuild()
+                return true
+            end
+            return false
+        end
+        table.insert(UI.tab_clicks, click)
+    end
+
+    -- content area
+    UI.contentTop = tabY + 26 + 8
+    UI.yCursor = UI.contentTop + 6
+
+    if UI.activeTab == "Main" then build_main()
+    elseif UI.activeTab == "Visual" then build_visual()
+    elseif UI.activeTab == "Misc" then build_misc() end
+
+    UI.contentBottom = math.min(UI.yCursor - UI.scroll + 8, UI.y + 520)
+    UI.scrollMax = math.max(0, (UI.yCursor - UI.scroll) - (UI.contentTop + 380))
+
+    -- status bar
+    local sy = UI.y + 528
+    track(sq(UI.x, sy, UI.w, 22, T.bg_card, true))
+    track(sq(UI.x, sy, UI.w, 1, T.border, true))
+    local state = ("%s  •  ESP %s  •  AA %s  •  AF %s"):format(
+        UI.activeTab,
+        CFG.ESP and "on" or "off",
+        CFG.AutoAttack and "on" or "off",
+        CFG.AutoFarm and "on" or "off")
+    track(txt(UI.x + PAD, sy + 5, state, 10, T.txt_dim))
+
+    -- toast
+    if UI.toast and tick() < UI.toast.until_tick then
+        local ty = UI.y + 560
+        track(sq(UI.x, ty, UI.w, 26, T.bg_card, true))
+        track(sq(UI.x, ty, UI.w, 26, T.accent, false, 1))
+        track(txt(UI.x + PAD, ty + 7, UI.toast.text, 12, T.txt))
+    end
+end
+
+_G.DeltaBF.GUI = { rebuild = rebuild, state = UI }
+
+-- ============================================================
+-- INPUT — MOUSE + TOUCH UNIFIED
+-- ============================================================
+local function in_title(pos)
+    return pos.X >= UI.x and pos.X <= UI.x + UI.w
+       and pos.Y >= UI.y and pos.Y <= UI.y + UI.h_header
+end
+
+local function on_pointer_down(pos)
+    if UI.destroyed then return false end
+
+    -- FAB: tap untuk toggle, drag untuk pindah
+    if fab_hit(pos) then
+        FAB.dragging = true
+        FAB.offX = pos.X - FAB.x
+        FAB.offY = pos.Y - FAB.y
+        FAB.moved = false
+        return true
+    end
+
+    if UI.collapsed then return false end
+
+    -- minimize button
+    local minx, miny = UI.x + UI.w - 32, UI.y + 14
+    if pos.X >= minx and pos.X <= minx + 22
+       and pos.Y >= miny and pos.Y <= miny + 22 then
+        UI.collapsed = true
+        rebuild()
+        return true
+    end
+
+    -- drag header
+    if in_title(pos) then
+        UI.dragging = true
+        UI.dragOffX = pos.X - UI.x
+        UI.dragOffY = pos.Y - UI.y
+        return true
+    end
+
+    -- tab
+    for _, c in ipairs(UI.tab_clicks) do
+        if c(pos) then return true end
+    end
+
+    -- widget rows
+    for _, row in ipairs(UI.rows) do
+        if row.click and row.click(pos) then return true end
+        if row.press and row.press(pos) then return true end
+    end
+
+    -- scroll area
+    if in_content(pos) then
+        UI.scrollDragging = true
+        UI.scrollStartY = pos.Y
+        UI.scrollStartOff = UI.scroll
+        return true
+    end
+
+    return false
+end
+
+local function on_pointer_move(pos)
+    if UI.destroyed then return end
+
+    if FAB.dragging then
+        FAB.x = pos.X - FAB.offX
+        FAB.y = pos.Y - FAB.offY
+        FAB.moved = true
+        rebuild()
+        return
+    end
+
+    if UI.dragging then
+        UI.x = pos.X - UI.dragOffX
+        UI.y = pos.Y - UI.dragOffY
+        rebuild()
+        return
+    end
+
+    if UI.scrollDragging then
+        local dy = UI.scrollStartY - pos.Y
+        UI.scroll = math.clamp(UI.scrollStartOff + dy, 0, UI.scrollMax)
+        rebuild()
+        return
+    end
+
+    for _, row in ipairs(UI.rows) do
+        if row.move and row.move(pos) then return end
+    end
+end
+
+local function on_pointer_up()
+    if UI.destroyed then return end
+
+    if FAB.dragging then
+        FAB.dragging = false
+        if not FAB.moved then
+            UI.collapsed = not UI.collapsed
+            rebuild()
+        end
+        return
+    end
+
+    if UI.scrollDragging then
+        UI.scrollDragging = false
+        return
+    end
+
+    UI.dragging = false
+    for _, row in ipairs(UI.rows) do
+        if row.release and row.release() then return end
+    end
+end
+
+-- mouse
+UIS.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        on_pointer_down(input.Position)
+    elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
+        if not UI.collapsed and in_title(input.Position) then
+            UI.collapsed = true
+            rebuild()
+        end
+    end
+end)
+
+UIS.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement then
+        on_pointer_move(input.Position)
+    end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        on_pointer_up()
+    end
+end)
+
+-- touch (mobile)
+UIS.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch then
+        on_pointer_down(input.Position)
+    end
+end)
+
+UIS.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch then
+        on_pointer_move(input.Position)
+    end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch then
+        on_pointer_up()
+    end
+end)
+
+-- keybind PC (opsional, tidak wajib)
+local KEYBINDS = {
+    [Enum.KeyCode.RightShift] = function()
+        UI.collapsed = not UI.collapsed
+        rebuild()
+    end,
+    [Enum.KeyCode.F1] = function()
+        CFG.AutoFarm = not CFG.AutoFarm
+        toast("Auto Farm " .. (CFG.AutoFarm and "ON" or "OFF"))
+        rebuild()
+    end,
+    [Enum.KeyCode.F2] = function()
+        CFG.AutoAttack = not CFG.AutoAttack
+        CFG.FastAttack = CFG.AutoAttack
+        toast("Auto Attack " .. (CFG.AutoAttack and "ON" or "OFF"))
+        rebuild()
+    end,
+    [Enum.KeyCode.F3] = function()
+        CFG.ESP = not CFG.ESP
+        toast("ESP " .. (CFG.ESP and "ON" or "OFF"))
+        rebuild()
+    end,
+    [Enum.KeyCode.F4] = function()
+        CFG.Godmode = not CFG.Godmode
+        toast("Godmode " .. (CFG.Godmode and "ON" or "OFF"))
+        rebuild()
+    end,
+}
+
+UIS.InputBegan:Connect(function(input, processed)
+    if processed then return end
+    local fn = KEYBINDS[input.KeyCode]
+    if fn then fn() end
+end)
+
+-- ============================================================
+-- INIT
+-- ============================================================
+rebuild()
+log("Xirx suite loaded — tap ≡ untuk buka GUI")
