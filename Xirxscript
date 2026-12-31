@@ -3,10 +3,10 @@
     XIRX — Blox Fruits Suite
     ============================================================
     Load:
-      loadstring(game:HttpGet("https://raw.githubusercontent.com/USER/REPO/main/xirx_bloxfruits.lua"))()
+      loadstring(game:HttpGet("https://raw.githubusercontent.com/rmuhammaddhafin-crypto/xirxsrt/main/Xirxscript"))()
 
     Mobile-first: semua kontrol lewat tombol di layar.
-    Keybind PC opsional (RightShift, F1..F4) — tidak wajib.
+    ESP default MATI — nyalakan lewat tab Visual kalau perlu.
 
     Fitur:
       • ESP          — players, fruit, chest, mob + health bar
@@ -19,7 +19,7 @@
       • FPS Boost    — shadow/fog/particle, restore saat off
       • WalkSpeed / JumpPower
       • Teleport     — ke player terdekat, ke nama, ke posisi
-      • GUI Xirx     — floating button, tab pills, search, toast, status bar
+      • GUI Xirx     — floating button, tab pills, panel solid, status bar
 ]]
 
 -- ============================================================
@@ -39,10 +39,10 @@ local Camera = Workspace.CurrentCamera
 -- CONFIG
 -- ============================================================
 local CFG = {
-    ESP              = true,
-    ESP_Players      = true,
-    ESP_Fruits       = true,
-    ESP_Chests       = true,
+    ESP              = false,
+    ESP_Players      = false,
+    ESP_Fruits       = false,
+    ESP_Chests       = false,
     ESP_Mobs         = false,
 
     AutoFarm         = false,
@@ -167,12 +167,15 @@ end
 -- ============================================================
 local T = {
     bg        = Color3.fromRGB(14, 14, 20),
+    bg_panel  = Color3.fromRGB(18, 18, 26),
     bg_card   = Color3.fromRGB(22, 22, 30),
-    bg_row    = Color3.fromRGB(26, 26, 36),
-    bg_hover  = Color3.fromRGB(36, 36, 50),
-    bg_input  = Color3.fromRGB(18, 18, 26),
+    bg_card2  = Color3.fromRGB(28, 28, 40),
+    bg_row    = Color3.fromRGB(30, 30, 42),
+    bg_hover  = Color3.fromRGB(42, 42, 58),
+    bg_input  = Color3.fromRGB(16, 16, 24),
     title     = Color3.fromRGB(28, 28, 40),
     border    = Color3.fromRGB(46, 46, 62),
+    border_hi = Color3.fromRGB(66, 66, 88),
     accent    = Color3.fromRGB(120, 80, 255),
     accent2   = Color3.fromRGB(0, 190, 255),
     accent3   = Color3.fromRGB(255, 80, 180),
@@ -763,11 +766,11 @@ _G.DeltaBF = {
 }
 
 -- ============================================================
--- XIRX UI — MOBILE-FIRST
+-- XIRX UI — SOLID PANEL, MOBILE-FIRST
 -- ============================================================
 local UI = {
-    x = 60, y = 60, w = 340,
-    h_header = 56,
+    x = 40, y = 40, w = 360,
+    h_header = 68,
     collapsed = false,
     dragging = false,
     dragOffX = 0, dragOffY = 0,
@@ -777,8 +780,6 @@ local UI = {
     activeTab = "Main",
     yCursor = 0,
     destroyed = false,
-    search = "",
-    searchFocus = false,
     toast = nil,
     contentTop = 0,
     contentBottom = 0,
@@ -790,9 +791,8 @@ local UI = {
     tab_order = { "Main", "Visual", "Misc" },
 }
 
--- floating button
 local FAB = {
-    x = 0, y = 90, size = 44,
+    x = 0, y = 90, size = 52,
     dragging = false, offX = 0, offY = 0, moved = false,
 }
 
@@ -811,14 +811,14 @@ local function clear_elements()
 end
 
 local function toast(msg)
-    UI.toast = { text = msg, until_tick = tick() + 1.6 }
+    UI.toast = { text = msg, until_tick = tick() + 1.8 }
 end
 
 -- ============================================================
 -- ROW LAYOUT
 -- ============================================================
-local ROW_H = 32
-local PAD = 12
+local ROW_H = 38
+local PAD = 14
 
 local function row_y()
     local y = UI.yCursor - UI.scroll
@@ -836,26 +836,28 @@ end
 -- ============================================================
 local function toggle(label, getter, setter)
     local y = row_y()
-    local row_bg = track(sq(UI.x + 6, y + 2, UI.w - 12, 26, T.bg_row, true))
-    track(txt(UI.x + PAD, y + 6, label, 14, T.txt))
+    local row_bg = track(sq(UI.x + 10, y + 2, UI.w - 20, 34, T.bg_row, true))
+    local row_bd = track(sq(UI.x + 10, y + 2, UI.w - 20, 34, T.border_hi, false, 1))
 
-    local bx = UI.x + UI.w - PAD - 44
-    local bg = track(sq(bx, y + 6, 44, 20, T.off, true))
-    local knob = track(sq(bx + 2, y + 8, 16, 16, T.white, true))
-    local glow = track(sq(bx - 1, y + 5, 46, 22, T.accent, false, 1, 1))
+    track(txt(UI.x + PAD + 4, y + 10, label, 14, T.txt))
+
+    local bx = UI.x + UI.w - PAD - 48
+    local bg = track(sq(bx, y + 9, 48, 22, T.off, true))
+    local knob = track(circle(bx + 11, y + 20, 8, T.white, true, 1))
+    local glow = track(sq(bx - 1, y + 8, 50, 24, T.accent, false, 1, 1))
     glow.Transparency = 1
 
     local function refresh()
         local on = getter()
         bg.Color = on and T.on or T.off
-        knob.Position = Vector2.new(on and (bx + 26) or (bx + 2), y + 8)
-        glow.Transparency = on and 0.55 or 1
+        knob.Position = Vector2.new(on and (bx + 37) or (bx + 11), y + 20)
+        glow.Transparency = on and 0.4 or 1
         glow.Color = on and T.on or T.off
     end
 
     local function click(pos)
-        if pos.X >= bx and pos.X <= bx + 44
-           and pos.Y >= y + 6 and pos.Y <= y + 26 then
+        if pos.X >= bx and pos.X <= bx + 48
+           and pos.Y >= y + 9 and pos.Y <= y + 31 then
             setter(not getter())
             refresh()
             toast(label .. (getter() and " ON" or " OFF"))
@@ -865,9 +867,10 @@ local function toggle(label, getter, setter)
     end
 
     local function move(pos)
-        local hit = pos.X >= UI.x + 6 and pos.X <= UI.x + UI.w - 6
-                 and pos.Y >= y + 2 and pos.Y <= y + 28
+        local hit = pos.X >= UI.x + 10 and pos.X <= UI.x + UI.w - 10
+                 and pos.Y >= y + 2 and pos.Y <= y + 36
         row_bg.Color = hit and T.bg_hover or T.bg_row
+        row_bd.Color = hit and T.accent or T.border_hi
         return false
     end
 
@@ -877,24 +880,29 @@ end
 
 local function slider(label, min, max, getter, setter, suffix)
     local y = row_y()
-    local row_bg = track(sq(UI.x + 6, y + 2, UI.w - 12, 28, T.bg_row, true))
-    track(txt(UI.x + PAD, y + 5, label, 13, T.txt))
-    local val = track(txt(UI.x + UI.w - PAD - 4, y + 5, "", 13, T.accent2))
+    local row_bg = track(sq(UI.x + 10, y + 2, UI.w - 20, 36, T.bg_row, true))
+    local row_bd = track(sq(UI.x + 10, y + 2, UI.w - 20, 36, T.border_hi, false, 1))
 
-    local tx = UI.x + PAD
-    local tw = UI.w - PAD * 2 - 58
-    local ty = y + 23
+    track(txt(UI.x + PAD + 4, y + 7, label, 13, T.txt))
+
+    local chip_x = UI.x + UI.w - PAD - 58
+    track(sq(chip_x, y + 5, 54, 20, T.bg_input, true))
+    track(sq(chip_x, y + 5, 54, 20, T.border, false, 1))
+    local val = track(txt(chip_x + 27, y + 8, "", 11, T.accent2, true))
+
+    local tx = UI.x + PAD + 4
+    local tw = UI.w - PAD * 2 - 70
+    local ty = y + 28
 
     track(sq(tx, ty, tw, 4, T.off, true))
     local fill = track(sq(tx, ty, 0, 4, T.accent, true))
-    local knob = track(circle(tx, ty + 2, 6, T.white, true, 1))
-    local knob_out = track(circle(tx, ty + 2, 6, T.accent, false, 1))
+    local knob = track(circle(tx, ty + 2, 7, T.white, true, 1))
+    local knob_out = track(circle(tx, ty + 2, 7, T.accent, false, 2))
 
     local function refresh()
         local v = getter()
         local a = math.clamp((v - min) / (max - min), 0, 1)
         val.Text = ("%s%s"):format(tostring(math.floor(v * 100) / 100), suffix or "")
-        val.Position = Vector2.new(UI.x + UI.w - PAD - 48, y + 5)
         fill.Size = Vector2.new(tw * a, 4)
         knob.Position = Vector2.new(tx + tw * a, ty + 2)
         knob_out.Position = Vector2.new(tx + tw * a, ty + 2)
@@ -919,9 +927,10 @@ local function slider(label, min, max, getter, setter, suffix)
             refresh()
             return true
         end
-        local hit = pos.X >= UI.x + 6 and pos.X <= UI.x + UI.w - 6
-                 and pos.Y >= y + 2 and pos.Y <= y + 30
+        local hit = pos.X >= UI.x + 10 and pos.X <= UI.x + UI.w - 10
+                 and pos.Y >= y + 2 and pos.Y <= y + 38
         row_bg.Color = hit and T.bg_hover or T.bg_row
+        row_bd.Color = hit and T.accent or T.border_hi
         return false
     end
     local function release()
@@ -935,21 +944,23 @@ end
 
 local function dropdown(label, options, getter, setter)
     local y = row_y()
-    local row_bg = track(sq(UI.x + 6, y + 2, UI.w - 12, 26, T.bg_row, true))
-    track(txt(UI.x + PAD, y + 6, label, 13, T.txt))
+    local row_bg = track(sq(UI.x + 10, y + 2, UI.w - 20, 34, T.bg_row, true))
+    local row_bd = track(sq(UI.x + 10, y + 2, UI.w - 20, 34, T.border_hi, false, 1))
 
-    local bx = UI.x + UI.w - PAD - 130
-    local bg = track(sq(bx, y + 4, 130, 22, T.bg_input, true))
-    local bd = track(sq(bx, y + 4, 130, 22, T.border, false, 1))
-    local val = track(txt(bx + 8, y + 7, "", 12, T.accent2))
-    track(txt(bx + 112, y + 6, "▼", 10, T.txt_dim))
+    track(txt(UI.x + PAD + 4, y + 10, label, 13, T.txt))
+
+    local bx = UI.x + UI.w - PAD - 136
+    local bg = track(sq(bx, y + 6, 136, 24, T.bg_input, true))
+    local bd = track(sq(bx, y + 6, 136, 24, T.border, false, 1))
+    local val = track(txt(bx + 10, y + 10, "", 12, T.accent2))
+    track(txt(bx + 116, y + 9, "▼", 10, T.txt_dim))
 
     local hover = false
     local function refresh() val.Text = tostring(getter()) end
 
     local function hit(pos)
-        return pos.X >= bx and pos.X <= bx + 130
-           and pos.Y >= y + 4 and pos.Y <= y + 26
+        return pos.X >= bx and pos.X <= bx + 136
+           and pos.Y >= y + 6 and pos.Y <= y + 30
     end
 
     local function click(pos)
@@ -974,9 +985,10 @@ local function dropdown(label, options, getter, setter)
             bg.Color = hover and T.bg_hover or T.bg_input
             bd.Color = hover and T.accent or T.border
         end
-        local rh = pos.X >= UI.x + 6 and pos.X <= UI.x + UI.w - 6
-                and pos.Y >= y + 2 and pos.Y <= y + 28
+        local rh = pos.X >= UI.x + 10 and pos.X <= UI.x + UI.w - 10
+                and pos.Y >= y + 2 and pos.Y <= y + 36
         row_bg.Color = rh and T.bg_hover or T.bg_row
+        row_bd.Color = rh and T.accent or T.border_hi
         return false
     end
 
@@ -986,19 +998,19 @@ end
 
 local function button(label, color, callback)
     local y = row_y()
-    local x = UI.x + PAD
-    local w = UI.w - PAD * 2
+    local x = UI.x + 10
+    local w = UI.w - 20
 
-    local bg = track(sq(x, y + 2, w, 26, color or T.bg_card, true))
-    local bd = track(sq(x, y + 2, w, 26, T.border, false, 1))
-    local lbl = track(txt(x + w / 2, y + 7, label, 13, T.txt, true))
+    local bg = track(sq(x, y + 3, w, 30, color or T.bg_card, true))
+    local bd = track(sq(x, y + 3, w, 30, T.border_hi, false, 1))
+    local lbl = track(txt(x + w / 2, y + 10, label, 13, T.txt, true))
 
     local hover = false
     local base_color = color or T.bg_card
 
     local function hit(pos)
         return pos.X >= x and pos.X <= x + w
-           and pos.Y >= y + 2 and pos.Y <= y + 28
+           and pos.Y >= y + 3 and pos.Y <= y + 33
     end
 
     local function click(pos)
@@ -1018,7 +1030,7 @@ local function button(label, color, callback)
             else
                 bg.Color = hover and T.bg_hover or base_color
             end
-            bd.Color = hover and T.accent or T.border
+            bd.Color = hover and T.accent or T.border_hi
             lbl.Color = hover and T.white or T.txt
         end
         return false
@@ -1029,53 +1041,20 @@ end
 
 local function section(label)
     local y = row_y()
-    track(sq(UI.x + PAD, y + 8, 3, 14, T.accent, true))
-    track(txt(UI.x + PAD + 10, y + 6, label:upper(), 11, T.txt_dim))
+    track(sq(UI.x + 10, y + 4, UI.w - 20, 24, T.bg_card2, true))
+    track(sq(UI.x + 10, y + 4, 3, 24, T.accent, true))
+    track(txt(UI.x + 10 + 12, y + 9, label:upper(), 11, T.txt_dim))
 end
 
 local function divider()
     local y = row_y()
-    track(sq(UI.x + PAD, y + 15, UI.w - PAD * 2, 1, T.border, true))
-end
-
--- ============================================================
--- SEARCH BAR
--- ============================================================
-local function search_bar()
-    local y = UI.yCursor - UI.scroll
-    UI.yCursor = UI.yCursor + 34
-
-    local x = UI.x + PAD
-    local w = UI.w - PAD * 2
-    local bg = track(sq(x, y + 2, w, 28, T.bg_input, true))
-    local bd = track(sq(x, y + 2, w, 28, UI.searchFocus and T.accent or T.border, false, 1))
-    local lbl = track(txt(x + 8, y + 8,
-        UI.search == "" and "Cari fitur..." or UI.search,
-        12, UI.search == "" and T.txt_mute or T.txt))
-
-    local function hit(pos)
-        return pos.X >= x and pos.X <= x + w
-           and pos.Y >= y + 2 and pos.Y <= y + 30
-    end
-
-    local function click(pos)
-        if hit(pos) then
-            UI.searchFocus = true
-            bd.Color = T.accent
-            -- fokus via TextBox tidak possible di Drawing; user pakai VirtualUser keyboard
-            return true
-        end
-        return false
-    end
-
-    table.insert(UI.rows, { click = click })
+    track(sq(UI.x + PAD, y + 17, UI.w - PAD * 2, 1, T.border, true))
 end
 
 -- ============================================================
 -- BUILD TAB CONTENT
 -- ============================================================
 local function build_main()
-    search_bar()
     section("Farm")
     toggle("Auto Farm",
         function() return CFG.AutoFarm end,
@@ -1206,55 +1185,56 @@ local function rebuild()
     if UI.destroyed then return end
     clear_elements()
 
-    -- FAB selalu ada
+    -- ========================================================
+    -- FAB
+    -- ========================================================
     local fx, fy, fs = fab_rect()
-    track(sq(fx + 2, fy + 2, fs, fs, T.shadow, true, 0, 0.5))
+    track(sq(fx + 2, fy + 2, fs, fs, T.shadow, true, 0, 0.55))
     track(sq(fx, fy, fs, fs, T.title, true))
     track(sq(fx, fy, fs, fs, T.accent, false, 2))
-    track(txt(fx + fs / 2, fy + fs / 2 - 12, "≡", 26, T.white, true))
+    track(txt(fx + fs / 2, fy + fs / 2 - 14, "≡", 28, T.white, true))
 
-    if UI.collapsed then
-        return
-    end
+    if UI.collapsed then return end
 
-    -- header
+    -- ========================================================
+    -- HEADER
+    -- ========================================================
     local hh = UI.h_header
-    track(sq(UI.x + 2, UI.y + 2, UI.w, hh, T.shadow, true, 0, 0.5))
+    track(sq(UI.x + 2, UI.y + 3, UI.w, hh, T.shadow, true, 0, 0.55))
     track(sq(UI.x, UI.y, UI.w, hh, T.title, true))
     track(sq(UI.x, UI.y, UI.w, hh, T.border, false, 1))
 
-    -- accent strip
     track(sq(UI.x, UI.y, 3, hh, T.accent, true))
     track(sq(UI.x, UI.y, UI.w, 2, T.accent, true))
 
-    -- brand
-    track(txt(UI.x + PAD + 4, UI.y + 10, "XIRX", 17, T.white))
-    track(txt(UI.x + PAD + 4, UI.y + 30, "Blox Fruits Suite", 10, T.txt_dim))
+    track(txt(UI.x + PAD + 6, UI.y + 12, "XIRX", 18, T.white))
+    track(txt(UI.x + PAD + 6, UI.y + 34, "Blox Fruits Suite", 10, T.txt_dim))
 
-    -- minimize button
-    local minx = UI.x + UI.w - 32
-    local miny = UI.y + 14
-    track(sq(minx, miny, 22, 22, T.bg_card, true))
-    track(sq(minx, miny, 22, 22, T.border, false, 1))
-    track(txt(minx + 11, miny + 3, "–", 16, T.txt, true))
+    local minx = UI.x + UI.w - 34
+    local miny = UI.y + 16
+    track(sq(minx, miny, 24, 24, T.bg_card, true))
+    track(sq(minx, miny, 24, 24, T.border, false, 1))
+    track(txt(minx + 12, miny + 4, "–", 16, T.txt, true))
 
-    -- tab pills
+    -- ========================================================
+    -- TAB PILLS
+    -- ========================================================
     local tabW = (UI.w - PAD * 2) / #UI.tab_order
-    local tabY = UI.y + hh + 8
+    local tabY = UI.y + hh + 10
     for i, name in ipairs(UI.tab_order) do
         local tx = UI.x + PAD + tabW * (i - 1)
         local active = UI.activeTab == name
 
-        track(sq(tx, tabY, tabW - 4, 26,
+        track(sq(tx, tabY, tabW - 4, 28,
             active and T.accent or T.bg_card, true))
-        track(sq(tx, tabY, tabW - 4, 26,
+        track(sq(tx, tabY, tabW - 4, 28,
             active and T.accent or T.border, false, 1))
-        track(txt(tx + (tabW - 4) / 2, tabY + 6, name, 12,
+        track(txt(tx + (tabW - 4) / 2, tabY + 7, name, 12,
             active and T.white or T.txt_dim, true))
 
         local click = function(pos)
             if pos.X >= tx and pos.X <= tx + tabW - 4
-               and pos.Y >= tabY and pos.Y <= tabY + 26 then
+               and pos.Y >= tabY and pos.Y <= tabY + 28 then
                 UI.activeTab = name
                 UI.scroll = 0
                 rebuild()
@@ -1265,34 +1245,53 @@ local function rebuild()
         table.insert(UI.tab_clicks, click)
     end
 
-    -- content area
-    UI.contentTop = tabY + 26 + 8
-    UI.yCursor = UI.contentTop + 6
+    -- ========================================================
+    -- PANEL KONTEN SOLID
+    -- ========================================================
+    UI.contentTop = tabY + 28 + 10
+    local panel_y = UI.contentTop - 6
+    local panel_h = 360
+
+    track(sq(UI.x + 2, panel_y + 3, UI.w, panel_h, T.shadow, true, 0, 0.55))
+    track(sq(UI.x, panel_y, UI.w, panel_h, T.bg_panel, true))
+    track(sq(UI.x, panel_y, UI.w, panel_h, T.border, false, 1))
+    track(sq(UI.x, panel_y, 2, panel_h, T.accent, true, 0, 0.6))
+
+    UI.yCursor = UI.contentTop + 8
 
     if UI.activeTab == "Main" then build_main()
     elseif UI.activeTab == "Visual" then build_visual()
     elseif UI.activeTab == "Misc" then build_misc() end
 
-    UI.contentBottom = math.min(UI.yCursor - UI.scroll + 8, UI.y + 520)
-    UI.scrollMax = math.max(0, (UI.yCursor - UI.scroll) - (UI.contentTop + 380))
+    UI.contentBottom = panel_y + panel_h - 4
+    UI.scrollMax = math.max(0, (UI.yCursor - UI.scroll) - UI.contentBottom)
 
-    -- status bar
-    local sy = UI.y + 528
-    track(sq(UI.x, sy, UI.w, 22, T.bg_card, true))
-    track(sq(UI.x, sy, UI.w, 1, T.border, true))
+    -- ========================================================
+    -- STATUS BAR
+    -- ========================================================
+    local sy = panel_y + panel_h + 8
+    track(sq(UI.x + 2, sy + 2, UI.w, 24, T.shadow, true, 0, 0.55))
+    track(sq(UI.x, sy, UI.w, 24, T.bg_card, true))
+    track(sq(UI.x, sy, UI.w, 24, T.border, false, 1))
+    track(sq(UI.x, sy, 3, 24, T.accent, true))
+
     local state = ("%s  •  ESP %s  •  AA %s  •  AF %s"):format(
         UI.activeTab,
         CFG.ESP and "on" or "off",
         CFG.AutoAttack and "on" or "off",
         CFG.AutoFarm and "on" or "off")
-    track(txt(UI.x + PAD, sy + 5, state, 10, T.txt_dim))
+    track(txt(UI.x + PAD + 4, sy + 6, state, 10, T.txt_dim))
 
-    -- toast
+    -- ========================================================
+    -- TOAST
+    -- ========================================================
     if UI.toast and tick() < UI.toast.until_tick then
-        local ty = UI.y + 560
-        track(sq(UI.x, ty, UI.w, 26, T.bg_card, true))
-        track(sq(UI.x, ty, UI.w, 26, T.accent, false, 1))
-        track(txt(UI.x + PAD, ty + 7, UI.toast.text, 12, T.txt))
+        local ty = sy + 30
+        track(sq(UI.x + 2, ty + 2, UI.w, 28, T.shadow, true, 0, 0.55))
+        track(sq(UI.x, ty, UI.w, 28, T.bg_card, true))
+        track(sq(UI.x, ty, UI.w, 28, T.accent, false, 1))
+        track(sq(UI.x, ty, 3, 28, T.accent, true))
+        track(txt(UI.x + PAD + 4, ty + 8, UI.toast.text, 12, T.txt))
     end
 end
 
@@ -1309,7 +1308,6 @@ end
 local function on_pointer_down(pos)
     if UI.destroyed then return false end
 
-    -- FAB: tap untuk toggle, drag untuk pindah
     if fab_hit(pos) then
         FAB.dragging = true
         FAB.offX = pos.X - FAB.x
@@ -1320,16 +1318,14 @@ local function on_pointer_down(pos)
 
     if UI.collapsed then return false end
 
-    -- minimize button
-    local minx, miny = UI.x + UI.w - 32, UI.y + 14
-    if pos.X >= minx and pos.X <= minx + 22
-       and pos.Y >= miny and pos.Y <= miny + 22 then
+    local minx, miny = UI.x + UI.w - 34, UI.y + 16
+    if pos.X >= minx and pos.X <= minx + 24
+       and pos.Y >= miny and pos.Y <= miny + 24 then
         UI.collapsed = true
         rebuild()
         return true
     end
 
-    -- drag header
     if in_title(pos) then
         UI.dragging = true
         UI.dragOffX = pos.X - UI.x
@@ -1337,18 +1333,15 @@ local function on_pointer_down(pos)
         return true
     end
 
-    -- tab
     for _, c in ipairs(UI.tab_clicks) do
         if c(pos) then return true end
     end
 
-    -- widget rows
     for _, row in ipairs(UI.rows) do
         if row.click and row.click(pos) then return true end
         if row.press and row.press(pos) then return true end
     end
 
-    -- scroll area
     if in_content(pos) then
         UI.scrollDragging = true
         UI.scrollStartY = pos.Y
@@ -1455,43 +1448,8 @@ UIS.InputEnded:Connect(function(input)
     end
 end)
 
--- keybind PC (opsional, tidak wajib)
-local KEYBINDS = {
-    [Enum.KeyCode.RightShift] = function()
-        UI.collapsed = not UI.collapsed
-        rebuild()
-    end,
-    [Enum.KeyCode.F1] = function()
-        CFG.AutoFarm = not CFG.AutoFarm
-        toast("Auto Farm " .. (CFG.AutoFarm and "ON" or "OFF"))
-        rebuild()
-    end,
-    [Enum.KeyCode.F2] = function()
-        CFG.AutoAttack = not CFG.AutoAttack
-        CFG.FastAttack = CFG.AutoAttack
-        toast("Auto Attack " .. (CFG.AutoAttack and "ON" or "OFF"))
-        rebuild()
-    end,
-    [Enum.KeyCode.F3] = function()
-        CFG.ESP = not CFG.ESP
-        toast("ESP " .. (CFG.ESP and "ON" or "OFF"))
-        rebuild()
-    end,
-    [Enum.KeyCode.F4] = function()
-        CFG.Godmode = not CFG.Godmode
-        toast("Godmode " .. (CFG.Godmode and "ON" or "OFF"))
-        rebuild()
-    end,
-}
-
-UIS.InputBegan:Connect(function(input, processed)
-    if processed then return end
-    local fn = KEYBINDS[input.KeyCode]
-    if fn then fn() end
-end)
-
 -- ============================================================
 -- INIT
 -- ============================================================
 rebuild()
-log("Xirx suite loaded — tap ≡ untuk buka GUI")
+log("Xirx suite loaded — tap ≡ untuk buka GUI (ESP default OFF)")
