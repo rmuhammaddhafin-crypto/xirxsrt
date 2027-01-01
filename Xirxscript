@@ -1,16 +1,17 @@
 --[[
     ============================================================
-    XIRX — Blox Fruits Suite v10
+    XIRX — Blox Fruits Suite v13
     ============================================================
     Load:
       loadstring(game:HttpGet("https://raw.githubusercontent.com/rmuhammaddhafin-crypto/xirxsrt/main/Xirxscript?t=" .. os.time()))()
 
     Fitur:
-      • Auto Farm   — teleport ke ATAS NPC + auto quest + farm mob di area quest
-      • Auto Attack — NPC/player terdekat dalam radius langsung kena serangan (multi-target)
-      • Fast Attack — Tool:Activate() tiap frame
-      • ESP, Godmode, FPS Boost, Teleport, dll
-      • UI ScreenGui ala Redz Hub (sidebar, rounded, neon border)
+      • Attack Type: Melee / Blox Fruit / Sword / Auto
+      • Auto Farm: Quest, Mob, Chest (multi), Fruit
+      • Terbang natural (tween CFrame)
+      • Auto Attack multi-target + Fast Attack
+      • ESP, Godmode, FPS Boost, Teleport
+      • UI ScreenGui ala Redz Hub
 ]]
 
 -- ============================================================
@@ -22,6 +23,7 @@ local Workspace    = game:GetService("Workspace")
 local Lighting     = game:GetService("Lighting")
 local UIS          = game:GetService("UserInputService")
 local VirtualUser  = game:GetService("VirtualUser")
+local TweenService = game:GetService("TweenService")
 
 local LP     = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
@@ -30,41 +32,51 @@ local Camera = Workspace.CurrentCamera
 -- CONFIG
 -- ============================================================
 local CFG = {
+    -- ESP
     ESP              = true,
     ESP_Players      = true,
     ESP_Fruits       = true,
     ESP_Chests       = true,
     ESP_Mobs         = false,
 
+    -- Auto Farm
     AutoFarm         = false,
-    AutoFarmMode     = "quest",
-    AutoFarmRadius   = 500,
-    AutoFarmHeight   = 12,      -- tinggi di atas NPC
+    AutoFarmMode     = "quest",       -- "quest" | "mob" | "chest" | "fruit"
+    AutoFarmRadius   = 800,
+    AutoFarmHeight   = 12,
+    FlySpeed         = 200,
 
+    -- Auto Quest / Haki / Beli
     AutoQuest        = false,
     AutoHaki         = false,
     AutoBeliFruit    = false,
 
+    -- Combat
     AutoAttack       = false,
     FastAttack       = false,
+    MultiTarget      = true,
+    AttackType       = "Auto",        -- "Auto" | "Melee" | "BloxFruit" | "Sword"
     AutoEquip        = true,
     TargetPlayers    = false,
     AttackRange      = 45,
     SwingDelay       = 0,
-    MultiTarget      = true,    -- serang SEMUA target dalam radius, bukan satu
     RetargetEvery    = 0.25,
-    ToolPriority     = { "fruit", "sword", "gun", "melee", "aura", "bizarre" },
 
+    -- Godmode / FPS / Speed
     Godmode          = false,
     FPSBoost         = false,
     WalkSpeed        = 16,
     JumpPower        = 50,
 
+    -- Loop
     RefreshRate      = 0.1,
 }
 
+-- Tool priority (fallback kalau attack type Auto)
+local TOOL_PRIORITY = { "fruit", "sword", "gun", "melee", "aura", "bizarre" }
+
 -- ============================================================
--- LOG
+-- LOG + UTIL
 -- ============================================================
 local function log(msg) print(("[Xirx] %s"):format(tostring(msg))) end
 local function safe(fn, ...)
@@ -73,9 +85,6 @@ local function safe(fn, ...)
     return ok
 end
 
--- ============================================================
--- UTIL
--- ============================================================
 local function get_char(p) return p and p.Character end
 local function get_root(p)
     local c = get_char(p); return c and c:FindFirstChild("HumanoidRootPart")
@@ -187,46 +196,115 @@ end
 RunService.RenderStepped:Connect(function() safe(ESP.update, ESP) end)
 
 -- ============================================================
--- TOOL
+-- TOOL SELECTION — sesuai Attack Type
 -- ============================================================
-local function score_tool(name)
+local function score_tool_auto(name)
     local n = name:lower()
-    for i, key in ipairs(CFG.ToolPriority) do
-        if n:find(key) then return #CFG.ToolPriority - i + 1 end
+    for i, key in ipairs(TOOL_PRIORITY) do
+        if n:find(key) then return #TOOL_PRIORITY - i + 1 end
     end
     return 0
 end
-local function equip_best_tool()
-    local char = LP.Character; if not char then return nil end
-    local best, bs = nil, 0
-    for _, t in ipairs(char:GetChildren()) do
-        if t:IsA("Tool") then
-            local s = score_tool(t.Name)
-            if s > bs then best, bs = t, s end
+
+-- Cek apakah tool adalah Blox Fruit (biasanya nama mengandung "Fruit" atau punya RemoteEvent khusus)
+local function is_blox_fruit(tool)
+    if not tool then return false end
+    local n = tool.Name:lower()
+    if n:find("fruit") then return true end
+    -- cek ada RemoteEvent / M1 di dalam tool
+    for _, d in ipairs(tool:GetDescendants()) do
+        if d:IsA("RemoteEvent") and (d.Name:lower():find("m1") or d.Name:lower():find("fruit") or d.Name:lower():find("skill")) then
+            return true
         end
     end
-    if best then
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        if hum then pcall(function() hum:EquipTool(best) end) end
-        return best
+    return false
+end
+
+local function is_sword(tool)
+    if not tool then return false end
+    local n = tool.Name:lower()
+    return n:find("sword") ~= nil or n:find("blade") ~= nil or n:find("katana") ~= nil or n:find("saber") ~= nil
+end
+
+local function is_melee(tool)
+    if not tool then return false end
+    local n = tool.Name:lower()
+    return n:find("melee") ~= nil or n:find("fist") ~= nil or n:find("combat") ~= nil
+end
+
+-- Pilih tool sesuai CFG.AttackType
+local function pick_tool_for_attack_type()
+    local char = LP.Character
+    if not char then return nil end
+
+    local atkType = CFG.AttackType
+    local all_tools = {}
+    for _, t in ipairs(char:GetChildren()) do
+        if t:IsA("Tool") then table.insert(all_tools, t) end
     end
-    for _, t in ipairs(char:GetChildren()) do if t:IsA("Tool") then return t end end
+
+    if #all_tools == 0 then return nil end
+
+    if atkType == "Melee" then
+        for _, t in ipairs(all_tools) do
+            if is_melee(t) then return t end
+        end
+        -- fallback: tool tanpa "fruit"/"sword" di nama
+        for _, t in ipairs(all_tools) do
+            if not is_blox_fruit(t) and not is_sword(t) then return t end
+        end
+        return all_tools[1]
+    elseif atkType == "BloxFruit" then
+        for _, t in ipairs(all_tools) do
+            if is_blox_fruit(t) then return t end
+        end
+        return nil
+    elseif atkType == "Sword" then
+        for _, t in ipairs(all_tools) do
+            if is_sword(t) then return t end
+        end
+        return nil
+    else
+        -- Auto
+        local best, bs = nil, 0
+        for _, t in ipairs(all_tools) do
+            local s = score_tool_auto(t.Name)
+            if s > bs then best, bs = t, s end
+        end
+        return best or all_tools[1]
+    end
+end
+
+-- Equip tool terbaik (fallback ke pick_tool_for_attack_type)
+local function equip_best_tool()
+    local char = LP.Character; if not char then return nil end
+    local tool = pick_tool_for_attack_type()
+    if not tool then return nil end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        -- cek apakah sudah di tangan
+        if hum:FindFirstChild(tool.Name) == nil then
+            pcall(function() hum:EquipTool(tool) end)
+        end
+    end
+    return tool
+end
+
+-- ============================================================
+-- TARGET FINDER
+-- ============================================================
+local function get_enemies_folder()
+    for _, name in ipairs({ "Enemies", "enemies", "NPCs", "Mobs", "Monsters", "Enemy" }) do
+        local f = Workspace:FindFirstChild(name)
+        if f then return f end
+    end
     return nil
 end
 
--- ============================================================
--- TARGET: semua target dalam radius (multi-target)
--- ============================================================
-local function get_enemies_folder()
-    return Workspace:FindFirstChild("Enemies") or Workspace:FindFirstChild("enemies") or Workspace:FindFirstChild("NPCs")
-end
-
--- kumpulkan SEMUA target (NPC + player) dalam radius dari posisi player
-local function get_targets_in_radius(radius, include_players)
-    local mr = get_root(LP); if not mr then return {} end
+local function get_targets_in_radius(radius, include_players, center)
+    local mr = center or get_root(LP); if not mr then return {} end
     local list = {}
 
-    -- NPC di folder Enemies
     local folder = get_enemies_folder()
     local scan = folder and folder:GetChildren() or Workspace:GetChildren()
     for _, o in ipairs(scan) do
@@ -235,12 +313,13 @@ local function get_targets_in_radius(radius, include_players)
             local r = o:FindFirstChild("HumanoidRootPart")
             if h and r and h.Health > 0 then
                 local d = dist(mr, r)
-                if d <= radius then table.insert(list, { root = r, hum = h, model = o, dist = d }) end
+                if d <= radius then
+                    table.insert(list, { root = r, hum = h, model = o, dist = d })
+                end
             end
         end
     end
 
-    -- player
     if include_players then
         for _, p in ipairs(Players:GetPlayers()) do
             if p ~= LP and alive(p) then
@@ -248,7 +327,9 @@ local function get_targets_in_radius(radius, include_players)
                 local h = get_hum(p)
                 if r and h then
                     local d = dist(mr, r)
-                    if d <= radius then table.insert(list, { root = r, hum = h, model = p.Character, dist = d }) end
+                    if d <= radius then
+                        table.insert(list, { root = r, hum = h, model = p.Character, dist = d })
+                    end
                 end
             end
         end
@@ -258,14 +339,13 @@ local function get_targets_in_radius(radius, include_players)
     return list
 end
 
--- target terdekat tunggal (untuk face)
 local function nearest_target(radius, include_players)
     local list = get_targets_in_radius(radius, include_players)
     return list[1]
 end
 
 -- ============================================================
--- QUEST
+-- QUEST DETECTION
 -- ============================================================
 local function find_quest_npcs()
     local list = {}
@@ -275,12 +355,15 @@ local function find_quest_npcs()
             local objtext = (o.ObjectText or ""):lower()
             if action:find("quest") or objtext:find("quest") then
                 local part = o.Parent
-                if part and part:IsA("BasePart") then table.insert(list, { prompt = o, part = part }) end
+                if part and part:IsA("BasePart") then
+                    table.insert(list, { prompt = o, part = part })
+                end
             end
         end
     end
     return list
 end
+
 local function nearest_quest_npc()
     local mr = get_root(LP); if not mr then return nil end
     local best, bd = nil, math.huge
@@ -290,26 +373,91 @@ local function nearest_quest_npc()
     end
     return best
 end
+
 local function quest_state(npc)
     if not npc or not npc.prompt then return "none" end
     local action = (npc.prompt.ActionText or ""):lower()
-    if action:find("complete") or action:find("claim") or action:find("reward") then return "ready" end
-    if action:find("quest") then return "available" end
+    if action:find("complete") or action:find("claim") or action:find("reward") then
+        return "ready"
+    end
+    if action:find("quest") then
+        return "available"
+    end
     return "none"
 end
 
 -- ============================================================
--- FARM — teleport DI ATAS NPC
+-- TERBANG — tween CFrame natural, tidak bypass
+-- ============================================================
+local flying = false
+
+local function fly_to(target_pos, speed, timeout)
+    local root = get_root(LP)
+    if not root then return false end
+    speed = speed or CFG.FlySpeed
+    timeout = timeout or 15
+
+    flying = true
+    local start = root.Position
+    local total_dist = (target_pos - start).Magnitude
+    local duration = math.max(0.5, total_dist / speed)
+    local start_tick = tick()
+    local done = false
+
+    task.spawn(function()
+        while not done and tick() - start_tick < timeout do
+            local elapsed = tick() - start_tick
+            local t = math.clamp(elapsed / duration, 0, 1)
+            local pos = start:Lerp(target_pos, t)
+            -- busur naik 20 stud di tengah perjalanan (efek terbang)
+            local arc = math.sin(t * math.pi) * 20
+            local r = get_root(LP)
+            if not r then break end
+            r.CFrame = CFrame.new(pos + Vector3.new(0, arc, 0))
+            if t >= 1 then break end
+            task.wait(0.03)
+        end
+        flying = false
+        done = true
+    end)
+
+    while not done and tick() - start_tick < timeout do
+        task.wait(0.05)
+    end
+    return true
+end
+
+-- ============================================================
+-- CHEST LIST — semua chest dalam radius
+-- ============================================================
+local function get_chests_in_radius(radius)
+    local mr = get_root(LP); if not mr then return {} end
+    local list = {}
+    local seen = {}
+    for _, o in ipairs(Workspace:GetDescendants()) do
+        if (o.Name == "Chest" or o.Name == "Chest2" or o.Name:lower():find("chest"))
+           and (o:IsA("BasePart") or o:IsA("Model")) then
+            local part = o:IsA("BasePart") and o or o:FindFirstChildWhichIsA("BasePart", true)
+            if part and not seen[part] then
+                seen[part] = true
+                local d = dist(mr, part)
+                if d <= radius then
+                    table.insert(list, { part = part, model = o, dist = d })
+                end
+            end
+        end
+    end
+    table.sort(list, function(a, b) return a.dist < b.dist end)
+    return list
+end
+
+-- ============================================================
+-- FARM ACTIONS
 -- ============================================================
 local function teleport_above(part, height)
     local r = get_root(LP); if not (r and part) then return end
     height = height or CFG.AutoFarmHeight
     r.CFrame = CFrame.new(part.Position + Vector3.new(0, height, 0), part.Position)
-end
-
-local function teleport_to(part, offset)
-    local r = get_root(LP); if not (r and part) then return end
-    r.CFrame = part.CFrame * (offset or CFrame.new(0, 3, 0))
 end
 
 local function trigger_prompt(part)
@@ -335,15 +483,18 @@ local function trigger_prompt(part)
     end
 end
 
--- Farm SATU target: teleport di atas, face ke bawah, swing
+-- Farm satu target (teleport di atas + swing)
 local function attack_target(t)
     if not t or not t.root then return end
     local r = get_root(LP); if not r then return end
-    -- di ATAS target
     local above = t.root.Position + Vector3.new(0, CFG.AutoFarmHeight, 0)
     r.CFrame = CFrame.new(above, t.root.Position)
-    -- equip + swing
-    local tool = CFG.AutoEquip and equip_best_tool() or nil
+
+    -- pilih tool sesuai attack type
+    local tool = nil
+    if CFG.AutoEquip then
+        tool = equip_best_tool()
+    end
     if not tool then
         local char = LP.Character
         if char then
@@ -352,38 +503,46 @@ local function attack_target(t)
             end
         end
     end
-    if tool then
-        pcall(function() tool:Activate() end)
-        pcall(function()
-            VirtualUser:CaptureController()
-            VirtualUser:ClickButton1(Vector2.new(0, 0))
-        end)
-    end
+    if not tool then return end
+
+    -- swing
+    pcall(function() tool:Activate() end)
+    pcall(function()
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton1(Vector2.new(0, 0))
+    end)
+    pcall(function()
+        VirtualUser:Button1Down(Vector2.new(0, 0))
+        VirtualUser:Button1Up(Vector2.new(0, 0))
+    end)
 end
 
--- farm mob terdekat (mode "mob" — biasa)
-local function farm_mob_nearest()
-    local t = nearest_target(CFG.AutoFarmRadius, false)
-    if t then attack_target(t) end
-end
-
--- farm dengan quest: ambil quest, lalu farm semua mob di sekitar anchor
+-- ============================================================
+-- FARM MODE: QUEST
+-- ============================================================
 local quest_anchor = nil
 local quest_last_check = 0
 local quest_cooldown = 0
 
 local function farm_mob_quest()
     local now = tick()
+    if flying then return end
+
     local npc = nearest_quest_npc()
     if not npc then
-        -- tidak ada NPC quest — fallback farm mob biasa
-        farm_mob_nearest()
+        local t = nearest_target(CFG.AutoFarmRadius, false)
+        if t then attack_target(t) end
         return
     end
+
     local state = quest_state(npc)
+
     if state == "ready" then
-        -- quest selesai, klaim
         if now - quest_cooldown > 1 then
+            local mr = get_root(LP)
+            if mr and dist(mr, npc.part) > 30 then
+                fly_to(npc.part.Position + Vector3.new(0, 6, 0), CFG.FlySpeed, 15)
+            end
             teleport_above(npc.part, 6)
             task.wait(0.1)
             trigger_prompt(npc.part)
@@ -391,12 +550,14 @@ local function farm_mob_quest()
         end
         return
     end
+
     if state == "available" then
-        -- ambil quest
         local mr = get_root(LP)
         if mr and dist(mr, npc.part) > 30 then
-            teleport_above(npc.part, 6)
+            fly_to(npc.part.Position + Vector3.new(0, 6, 0), CFG.FlySpeed, 15)
             task.wait(0.15)
+            teleport_above(npc.part, 6)
+            task.wait(0.1)
             trigger_prompt(npc.part)
             quest_anchor = npc.part
             quest_cooldown = now
@@ -409,20 +570,19 @@ local function farm_mob_quest()
         end
         return
     end
-    -- quest sudah aktif — farm semua mob di sekitar anchor
+
+    -- quest aktif → farm mob di sekitar anchor
     if quest_anchor then
-        local mr = get_root(LP)
-        if not mr then return end
-        -- cari mob dalam radius dari anchor
-        local target_list = {}
+        local mr = get_root(LP); if not mr then return end
         local folder = get_enemies_folder()
         local scan = folder and folder:GetChildren() or Workspace:GetChildren()
+        local target_list = {}
         for _, o in ipairs(scan) do
             if o:IsA("Model") and o ~= LP.Character then
                 local h = o:FindFirstChildOfClass("Humanoid")
                 local r = o:FindFirstChild("HumanoidRootPart")
                 if h and r and h.Health > 0 then
-                    local d = dist(quest_anchor, r)
+                    local d = (r.Position - quest_anchor.Position).Magnitude
                     if d <= CFG.AutoFarmRadius then
                         table.insert(target_list, { root = r, hum = h, model = o, dist = d })
                     end
@@ -434,49 +594,109 @@ local function farm_mob_quest()
             attack_target(target_list[1])
             return
         end
-        -- mob habis di area anchor — cek ulang NPC
         if now - quest_last_check > 2 then
             quest_last_check = now
             quest_anchor = nil
         end
     end
-    -- fallback
-    farm_mob_nearest()
+
+    local t = nearest_target(CFG.AutoFarmRadius, false)
+    if t then attack_target(t) end
 end
 
-local function farm_chest()
-    local mr = get_root(LP); if not mr then return end
-    local best, bd = nil, CFG.AutoFarmRadius
-    for _, o in ipairs(Workspace:GetDescendants()) do
-        if (o.Name == "Chest" or o.Name == "Chest2" or o.Name:lower():find("chest")) and (o:IsA("BasePart") or o:IsA("Model")) then
-            local part = o:IsA("BasePart") and o or o:FindFirstChildWhichIsA("BasePart", true)
-            if part then local d = dist(mr, part); if d < bd then best, bd = part, d end end
+local function farm_mob_nearest()
+    local t = nearest_target(CFG.AutoFarmRadius, false)
+    if t then attack_target(t) end
+end
+
+-- ============================================================
+-- FARM MODE: CHEST — semua chest dalam radius, terbang natural
+-- ============================================================
+local chest_last_target = nil
+local chest_cooldown = 0
+local chest_no_target_since = 0
+
+local function farm_chest_multi()
+    local now = tick()
+    if flying then return end
+
+    -- ambil semua chest dalam radius
+    local chests = get_chests_in_radius(CFG.AutoFarmRadius)
+    if #chests == 0 then
+        if chest_no_target_since == 0 then chest_no_target_since = now end
+        -- kalau tidak ada chest 3 detik, biarkan loop lain yang cari
+        if now - chest_no_target_since > 3 then chest_no_target_since = 0 end
+        return
+    end
+    chest_no_target_since = 0
+
+    -- cari chest yang belum diambil
+    local chosen = nil
+    for _, c in ipairs(chests) do
+        -- skip kalau sama dengan target terakhir dan belum 1 detik
+        if c.part ~= chest_last_target or now - chest_cooldown > 1 then
+            chosen = c
+            break
         end
     end
-    if best then teleport_to(best); task.wait(0.08); trigger_prompt(best) end
+    if not chosen then
+        chosen = chests[1]
+    end
+
+    -- terbang ke chest
+    local mr = get_root(LP)
+    if mr and dist(mr, chosen.part) > 8 then
+        fly_to(chosen.part.Position + Vector3.new(0, CFG.AutoFarmHeight, 0), CFG.FlySpeed, 10)
+    end
+    teleport_above(chosen.part, 6)
+    task.wait(0.1)
+    trigger_prompt(chosen.part)
+    chest_last_target = chosen.part
+    chest_cooldown = now
 end
 
+-- ============================================================
+-- FARM MODE: FRUIT
+-- ============================================================
 local function farm_fruit()
     local mr = get_root(LP); if not mr then return end
     local best, bd = nil, CFG.AutoFarmRadius
     for _, o in ipairs(Workspace:GetDescendants()) do
         if o.Name:lower():find("fruit") and (o:IsA("BasePart") or o:IsA("Model")) then
             local part = o:IsA("BasePart") and o or o:FindFirstChildWhichIsA("BasePart", true)
-            if part then local d = dist(mr, part); if d < bd then best, bd = part, d end end
+            if part then
+                local d = dist(mr, part)
+                if d < bd then best, bd = part, d end
+            end
         end
     end
-    if best then teleport_to(best); task.wait(0.08); trigger_prompt(best) end
+    if best then
+        if dist(mr, best) > 8 then
+            fly_to(best.Position + Vector3.new(0, CFG.AutoFarmHeight, 0), CFG.FlySpeed, 10)
+        end
+        teleport_above(best, 6)
+        task.wait(0.08)
+        trigger_prompt(best)
+    end
 end
 
+-- ============================================================
+-- AUTO QUEST / HAKI / BELI
+-- ============================================================
 local function auto_quest()
     local npc = nearest_quest_npc(); if not npc then return end
     local state = quest_state(npc)
     if state == "ready" or state == "available" then
+        local mr = get_root(LP)
+        if mr and dist(mr, npc.part) > 30 then
+            fly_to(npc.part.Position + Vector3.new(0, 6, 0), CFG.FlySpeed, 15)
+        end
         teleport_above(npc.part, 6)
         task.wait(0.1)
         trigger_prompt(npc.part)
     end
 end
+
 local function auto_haki()
     for _, o in ipairs(Workspace:GetDescendants()) do
         if o:IsA("ProximityPrompt") and o.ActionText:lower():find("haki") then
@@ -486,6 +706,7 @@ local function auto_haki()
         end
     end
 end
+
 local function auto_beli()
     for _, o in ipairs(Workspace:GetDescendants()) do
         if o:IsA("ProximityPrompt") then
@@ -501,75 +722,33 @@ local function auto_beli()
 end
 
 -- ============================================================
--- AUTO ATTACK — multi-target, semua yang dalam radius kena serangan
+-- AUTO ATTACK — multi-target, sesuai Attack Type
 -- ============================================================
-local AA = { lastScan = 0, lastSwing = 0 }
+local AA = { lastSwing = 0, lastEquip = 0 }
 
 local function swing_tool_at(target)
     if not target or not target.root then return end
     local r = get_root(LP); if not r then return end
 
-    -- Hadap ke target
+    -- face ke target
     local dir = target.root.Position - r.Position
     if dir.Magnitude > 0.01 then
         r.CFrame = CFrame.new(r.Position, r.Position + Vector3.new(dir.X, 0, dir.Z))
     end
 
-    -- Equip tool
-    local tool = CFG.AutoEquip and equip_best_tool() or nil
-    if not tool then
-        local char = LP.Character
-        if char then
-            for _, x in ipairs(char:GetChildren()) do
-                if x:IsA("Tool") then tool = x; break end
+    -- tool
+    local tool = nil
+    if CFG.AutoEquip then
+        tool = pick_tool_for_attack_type()
+        if tool then
+            local char = LP.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hum and hum:FindFirstChild(tool.Name) == nil then
+                pcall(function() hum:EquipTool(tool) end)
+                task.wait(0.05)
             end
         end
     end
-
-    -- Swing
-    if tool then
-        pcall(function() tool:Activate() end)
-        pcall(function()
-            VirtualUser:CaptureController()
-            VirtualUser:ClickButton1(Vector2.new(0, 0))
-        end)
-    end
-end
-
-local function auto_attack_tick()
-    if not CFG.AutoAttack then return end
-    local now = tick()
-
-    -- Ambil SEMUA target dalam radius
-    local targets = get_targets_in_radius(CFG.AttackRange, CFG.TargetPlayers)
-    if #targets == 0 then return end
-
-    if CFG.MultiTarget then
-        -- Serang SEMUA target dalam radius
-        for _, t in ipairs(targets) do
-            swing_tool_at(t)
-        end
-    else
-        -- Serang hanya target terdekat
-        swing_tool_at(targets[1])
-    end
-end
-
--- Auto Attack loop — Heartbeat (normal speed)
-RunService.Heartbeat:Connect(function()
-    if not CFG.AutoAttack then return end
-    if CFG.FastAttack then return end   -- fast attack punya loop sendiri
-    auto_attack_tick()
-end)
-
--- Fast Attack loop — RenderStepped (tiap frame)
-RunService.RenderStepped:Connect(function()
-    if not (CFG.FastAttack and CFG.AutoAttack) then return end
-    local targets = get_targets_in_radius(CFG.AttackRange, CFG.TargetPlayers)
-    if #targets == 0 then return end
-
-    -- Equip sekali
-    local tool = CFG.AutoEquip and equip_best_tool() or nil
     if not tool then
         local char = LP.Character
         if char then
@@ -580,10 +759,64 @@ RunService.RenderStepped:Connect(function()
     end
     if not tool then return end
 
-    -- Swing tiap frame — semua target kena
+    -- swing: Activate + klik
+    pcall(function() tool:Activate() end)
+    pcall(function()
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton1(Vector2.new(0, 0))
+    end)
+    pcall(function()
+        VirtualUser:Button1Down(Vector2.new(0, 0))
+        VirtualUser:Button1Up(Vector2.new(0, 0))
+    end)
+end
+
+local function auto_attack_tick()
+    if not CFG.AutoAttack then return end
+    local now = tick()
+
+    -- equip tiap 0.5s
+    if CFG.AutoEquip and now - AA.lastEquip > 0.5 then
+        AA.lastEquip = now
+        equip_best_tool()
+    end
+
+    local targets = get_targets_in_radius(CFG.AttackRange, CFG.TargetPlayers)
+    if #targets == 0 then return end
+
+    if now - AA.lastSwing < CFG.SwingDelay then return end
+    AA.lastSwing = now
+
+    if CFG.MultiTarget then
+        for _, t in ipairs(targets) do swing_tool_at(t) end
+    else
+        swing_tool_at(targets[1])
+    end
+end
+
+RunService.Heartbeat:Connect(function()
+    if not CFG.AutoAttack then return end
+    if CFG.FastAttack then return end
+    auto_attack_tick()
+end)
+
+RunService.RenderStepped:Connect(function()
+    if not (CFG.FastAttack and CFG.AutoAttack) then return end
+    local targets = get_targets_in_radius(CFG.AttackRange, CFG.TargetPlayers)
+    if #targets == 0 then return end
+
+    -- equip sekali di luar loop
+    if CFG.AutoEquip then equip_best_tool() end
+    local char = LP.Character
+    if not char then return end
+    local tool
+    for _, x in ipairs(char:GetChildren()) do
+        if x:IsA("Tool") then tool = x; break end
+    end
+    if not tool then return end
+
     if CFG.MultiTarget then
         for _, t in ipairs(targets) do
-            -- face
             local r = get_root(LP)
             if r and t.root then
                 local dir = t.root.Position - r.Position
@@ -621,41 +854,75 @@ end)
 -- ============================================================
 local snap = { health = nil, shadows = nil, fog_end = nil, particles = nil }
 local gm_was, fps_was = CFG.Godmode, CFG.FPSBoost
+
 local function snapshot_take()
     local hum = get_hum(LP)
     if hum and snap.health == nil then snap.health = { max = hum.MaxHealth, cur = hum.Health } end
     if snap.shadows == nil then snap.shadows = Lighting.GlobalShadows; snap.fog_end = Lighting.FogEnd end
     if snap.particles == nil then
         snap.particles = {}
-        for _, o in ipairs(Workspace:GetDescendants()) do if o:IsA("ParticleEmitter") then snap.particles[o] = o.Enabled end end
+        for _, o in ipairs(Workspace:GetDescendants()) do
+            if o:IsA("ParticleEmitter") then snap.particles[o] = o.Enabled end
+        end
     end
 end
+
 local function restore_gm()
     local hum = get_hum(LP)
-    if hum and snap.health then pcall(function() hum.MaxHealth = snap.health.max; hum.Health = snap.health.cur end) end
+    if hum and snap.health then
+        pcall(function()
+            hum.MaxHealth = snap.health.max
+            hum.Health = snap.health.cur
+        end)
+    end
     snap.health = nil
 end
+
 local function restore_fps()
-    if snap.shadows ~= nil then pcall(function() Lighting.GlobalShadows = snap.shadows; Lighting.FogEnd = snap.fog_end end) end
+    if snap.shadows ~= nil then
+        pcall(function()
+            Lighting.GlobalShadows = snap.shadows
+            Lighting.FogEnd = snap.fog_end
+        end)
+    end
     if snap.particles then
-        for o, was in pairs(snap.particles) do if o and o.Parent then pcall(function() o.Enabled = was end) end end
+        for o, was in pairs(snap.particles) do
+            if o and o.Parent then pcall(function() o.Enabled = was end) end
+        end
     end
     snap.shadows = nil; snap.fog_end = nil; snap.particles = nil
 end
+
 local function apply_gm()
     local hum = get_hum(LP)
-    if hum then pcall(function() hum.MaxHealth = math.huge; hum.Health = math.huge end) end
+    if hum then
+        pcall(function()
+            hum.MaxHealth = math.huge
+            hum.Health = math.huge
+        end)
+    end
 end
+
 local function apply_fps()
     pcall(function()
-        Lighting.GlobalShadows = false; Lighting.FogEnd = 9e9
-        for _, o in ipairs(Workspace:GetDescendants()) do if o:IsA("ParticleEmitter") then o.Enabled = false end end
+        Lighting.GlobalShadows = false
+        Lighting.FogEnd = 9e9
+        for _, o in ipairs(Workspace:GetDescendants()) do
+            if o:IsA("ParticleEmitter") then o.Enabled = false end
+        end
     end)
 end
+
 local function apply_speed()
     local hum = get_hum(LP)
-    if hum then pcall(function() hum.WalkSpeed = CFG.WalkSpeed; hum.JumpPower = CFG.JumpPower end) end
+    if hum then
+        pcall(function()
+            hum.WalkSpeed = CFG.WalkSpeed
+            hum.JumpPower = CFG.JumpPower
+        end)
+    end
 end
+
 RunService.Heartbeat:Connect(function()
     if CFG.Godmode and not gm_was then snapshot_take() end
     if not CFG.Godmode and gm_was then restore_gm() end
@@ -676,17 +943,22 @@ local function tp_player(name)
     if tr and r then r.CFrame = tr.CFrame * CFrame.new(0,0,4); return true end
     return false
 end
+
 local function tp_nearest()
     local mr = get_root(LP); if not mr then return end
     local best, bd = nil, math.huge
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LP then
             local r = get_root(p)
-            if r then local d = dist(mr, r); if d < bd then best, bd = r, d end end
+            if r then
+                local d = dist(mr, r)
+                if d < bd then best, bd = r, d end
+            end
         end
     end
     if best then pcall(function() mr.CFrame = best.CFrame * CFrame.new(0,0,5) end) end
 end
+
 local function tp_pos(pos)
     local r = get_root(LP)
     if r then r.CFrame = CFrame.new(pos); return true end
@@ -703,8 +975,9 @@ task.spawn(function()
             if CFG.AutoFarm then
                 if CFG.AutoFarmMode == "quest" then farm_mob_quest()
                 elseif CFG.AutoFarmMode == "mob" then farm_mob_nearest()
-                elseif CFG.AutoFarmMode == "chest" then farm_chest()
-                elseif CFG.AutoFarmMode == "fruit" then farm_fruit() end
+                elseif CFG.AutoFarmMode == "chest" then farm_chest_multi()
+                elseif CFG.AutoFarmMode == "fruit" then farm_fruit()
+                end
             end
             if CFG.AutoQuest then auto_quest() end
             if CFG.AutoHaki then auto_haki() end
@@ -725,6 +998,7 @@ _G.DeltaBF = {
     teleport_pos = tp_pos,
     set_auto_farm = function(e, m) CFG.AutoFarm = e; if m then CFG.AutoFarmMode = m end end,
     set_auto_attack = function(e, f) CFG.AutoAttack = e; if f ~= nil then CFG.FastAttack = f end end,
+    set_attack_type = function(t) CFG.AttackType = t end,
     set_esp = function(e) CFG.ESP = e end,
     set_speed = function(n) CFG.WalkSpeed = n end,
     set_jump = function(n) CFG.JumpPower = n end,
@@ -764,8 +1038,8 @@ local gui = new("ScreenGui", {
 
 local win = new("Frame", {
     Name = "Window",
-    Size = UDim2.new(0, 500, 0, 360),
-    Position = UDim2.new(0.5, -250, 0.5, -180),
+    Size = UDim2.new(0, 520, 0, 380),
+    Position = UDim2.new(0.5, -260, 0.5, -190),
     BackgroundColor3 = THEME.bg,
     BorderSizePixel = 0,
     Active = true,
@@ -776,7 +1050,7 @@ new("UICorner", { CornerRadius = UDim.new(0, 12), Parent = win })
 new("UIStroke", { Color = THEME.accent, Thickness = 2, Parent = win })
 
 local header = new("Frame", {
-    Size = UDim2.new(1, 0, 0, 40),
+    Size = UDim2.new(1, 0, 0, 42),
     BackgroundColor3 = THEME.bg2,
     BorderSizePixel = 0,
     Parent = win,
@@ -787,7 +1061,7 @@ new("TextLabel", {
     Size = UDim2.new(1, -80, 1, 0),
     Position = UDim2.new(0, 16, 0, 0),
     BackgroundTransparency = 1,
-    Text = "XIRX  •  Blox Fruits v10",
+    Text = "XIRX  •  Blox Fruits v13",
     TextColor3 = THEME.txt,
     TextSize = 16,
     Font = Enum.Font.GothamBold,
@@ -797,7 +1071,7 @@ new("TextLabel", {
 
 local minBtn = new("TextButton", {
     Size = UDim2.new(0, 32, 0, 28),
-    Position = UDim2.new(1, -40, 0, 6),
+    Position = UDim2.new(1, -40, 0, 7),
     BackgroundColor3 = THEME.bg3,
     Text = "–",
     TextColor3 = THEME.txt,
@@ -809,8 +1083,8 @@ local minBtn = new("TextButton", {
 new("UICorner", { CornerRadius = UDim.new(0, 8), Parent = minBtn })
 
 local sidebar = new("Frame", {
-    Size = UDim2.new(0, 110, 1, -40),
-    Position = UDim2.new(0, 0, 0, 40),
+    Size = UDim2.new(0, 110, 1, -42),
+    Position = UDim2.new(0, 0, 0, 42),
     BackgroundColor3 = THEME.sidebar,
     BorderSizePixel = 0,
     Parent = win,
@@ -818,8 +1092,8 @@ local sidebar = new("Frame", {
 new("UICorner", { CornerRadius = UDim.new(0, 12), Parent = sidebar })
 
 local content = new("Frame", {
-    Size = UDim2.new(1, -110, 1, -40),
-    Position = UDim2.new(0, 110, 0, 40),
+    Size = UDim2.new(1, -110, 1, -42),
+    Position = UDim2.new(0, 110, 0, 42),
     BackgroundColor3 = THEME.bg,
     BorderSizePixel = 0,
     Parent = win,
@@ -840,7 +1114,11 @@ local function make_page(name)
         Visible = false,
         Parent = content,
     })
-    new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = page })
+    new("UIListLayout", {
+        Padding = UDim.new(0, 6),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Parent = page,
+    })
     pages[name] = page
     return page
 end
@@ -865,7 +1143,7 @@ local function make_tab(name, index)
         for n, p in pairs(pages) do p.Visible = (n == name) end
         for n, b in pairs(tab_buttons) do
             b.BackgroundColor3 = (n == name) and THEME.accent or THEME.bg3
-            b.TextColor3 = (n == name) and Color3.new(1,1,1) or THEME.txt_dim
+            b.TextColor3 = (n == name) and Color3.new(1, 1, 1) or THEME.txt_dim
         end
     end)
 end
@@ -913,7 +1191,7 @@ local function add_toggle(parent, label, key)
         local on = CFG[key]
         btn.BackgroundColor3 = on and THEME.on or THEME.off
         btn.Text = on and "ON" or "OFF"
-        btn.TextColor3 = on and Color3.new(1,1,1) or THEME.txt_dim
+        btn.TextColor3 = on and Color3.new(1, 1, 1) or THEME.txt_dim
     end
     btn.MouseButton1Click:Connect(function()
         CFG[key] = not CFG[key]
@@ -976,7 +1254,7 @@ local function add_slider(parent, label, min, max, key, suffix)
     local knob = new("Frame", {
         Size = UDim2.new(0, 14, 0, 14),
         Position = UDim2.new(0, -7, 0.5, -7),
-        BackgroundColor3 = Color3.new(1,1,1),
+        BackgroundColor3 = Color3.new(1, 1, 1),
         BorderSizePixel = 0,
         Parent = track,
     })
@@ -1056,7 +1334,9 @@ local function add_dropdown(parent, label, options, key)
     btn.MouseButton1Click:Connect(function()
         local cur = tostring(CFG[key])
         local idx = 1
-        for i, o in ipairs(options) do if tostring(o) == cur then idx = i; break end end
+        for i, o in ipairs(options) do
+            if tostring(o) == cur then idx = i; break end
+        end
         idx = idx % #options + 1
         CFG[key] = options[idx]
         btn.Text = tostring(options[idx])
@@ -1069,7 +1349,7 @@ local function add_button(parent, label, callback, danger)
         Size = UDim2.new(1, 0, 0, 32),
         BackgroundColor3 = danger and THEME.danger or THEME.bg3,
         Text = label,
-        TextColor3 = Color3.new(1,1,1),
+        TextColor3 = Color3.new(1, 1, 1),
         TextSize = 13,
         Font = Enum.Font.GothamBold,
         BorderSizePixel = 0,
@@ -1099,8 +1379,9 @@ end
 add_section(pages["Farm"], "Farm")
 add_toggle(pages["Farm"], "Auto Farm", "AutoFarm")
 add_dropdown(pages["Farm"], "Mode", { "quest", "mob", "chest", "fruit" }, "AutoFarmMode")
-add_slider(pages["Farm"], "Radius", 50, 1000, "AutoFarmRadius", " stud")
+add_slider(pages["Farm"], "Radius", 50, 1500, "AutoFarmRadius", " stud")
 add_slider(pages["Farm"], "Height Above NPC", 4, 30, "AutoFarmHeight", " stud")
+add_slider(pages["Farm"], "Fly Speed", 50, 500, "FlySpeed", " stud/s")
 add_toggle(pages["Farm"], "Auto Quest", "AutoQuest")
 add_toggle(pages["Farm"], "Auto Haki", "AutoHaki")
 add_toggle(pages["Farm"], "Auto Beli Fruit", "AutoBeliFruit")
@@ -1109,6 +1390,7 @@ add_section(pages["Combat"], "Combat")
 add_toggle(pages["Combat"], "Auto Attack", "AutoAttack")
 add_toggle(pages["Combat"], "Fast Attack", "FastAttack")
 add_toggle(pages["Combat"], "Multi Target (all in range)", "MultiTarget")
+add_dropdown(pages["Combat"], "Attack Type", { "Auto", "Melee", "BloxFruit", "Sword" }, "AttackType")
 add_toggle(pages["Combat"], "Auto Equip", "AutoEquip")
 add_toggle(pages["Combat"], "Target Players (PvP)", "TargetPlayers")
 add_slider(pages["Combat"], "Attack Range", 5, 120, "AttackRange", " stud")
@@ -1133,11 +1415,16 @@ add_button(pages["Misc"], "Teleport ke Player Terdekat", tp_nearest)
 add_section(pages["Misc"], "Danger")
 add_button(pages["Misc"], "Reset Character", function()
     local char = LP.Character
-    if char then local hum = char:FindFirstChildOfClass("Humanoid"); if hum then hum.Health = 0 end end
+    if char then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then hum.Health = 0 end
+    end
 end, true)
 add_button(pages["Misc"], "Destroy GUI & Stop", function()
     running = false
-    CFG.AutoFarm = false; CFG.AutoAttack = false; CFG.FastAttack = false
+    CFG.AutoFarm = false
+    CFG.AutoAttack = false
+    CFG.FastAttack = false
     ESP:clear_all()
     gui:Destroy()
     _G.DeltaBF = nil
@@ -1145,7 +1432,7 @@ end, true)
 
 pages["Farm"].Visible = true
 tab_buttons["Farm"].BackgroundColor3 = THEME.accent
-tab_buttons["Farm"].TextColor3 = Color3.new(1,1,1)
+tab_buttons["Farm"].TextColor3 = Color3.new(1, 1, 1)
 
 -- Minimize
 local fab = new("TextButton", {
@@ -1153,7 +1440,7 @@ local fab = new("TextButton", {
     Position = UDim2.new(1, -70, 0, 80),
     BackgroundColor3 = THEME.accent,
     Text = "≡",
-    TextColor3 = Color3.new(1,1,1),
+    TextColor3 = Color3.new(1, 1, 1),
     TextSize = 26,
     Font = Enum.Font.GothamBold,
     BorderSizePixel = 0,
@@ -1178,4 +1465,4 @@ end)
 -- ============================================================
 -- INIT
 -- ============================================================
-log("Xirx v10 loaded — auto farm di atas NPC, auto attack multi-target")
+log("Xirx v13 loaded — attack type, multi chest, terbang natural")
